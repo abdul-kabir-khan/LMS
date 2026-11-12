@@ -252,6 +252,8 @@ flowchart LR
 
 Configuration is environment-driven; nothing branch- or institute-specific is hardcoded (NFR-LOC-04).
 
+> **Local storage image:** `minio/minio` and `minio/mc` were removed from Docker Hub in September 2026 and Quay now requires authentication, so Compose uses the community rebuild `ghcr.io/coollabsio/minio` (ADR-017). It is development-only and its provenance is not ours; staging and production storage remain R2 (ADR-009).
+
 ## 11. Observability
 
 - **Health**: `/health` checks DB, Redis, queue heartbeat, storage write, Moodle reachability → used by the deploy gate.

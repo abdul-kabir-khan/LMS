@@ -31,13 +31,4 @@ final class Locale
     {
         return str_replace('_', '-', $locale ?? app()->getLocale());
     }
-
-    /** @return array<string, string> */
-    public static function active(): array
-    {
-        /** @var array<string, string> $active */
-        $active = config('institute.active_locales', ['en']);
-
-        return $active;
-    }
 }

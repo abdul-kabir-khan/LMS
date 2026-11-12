@@ -64,6 +64,4 @@ return [
         'ur' => ['label' => 'اردو', 'dir' => 'rtl'],
         'ps' => ['label' => 'پښتو', 'dir' => 'rtl'],
     ],
-
-    'active_locales' => ['en'],
 ];

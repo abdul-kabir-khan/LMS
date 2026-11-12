@@ -99,7 +99,11 @@ services:
     restart: unless-stopped
 
   minio:
-    image: minio/minio:latest
+    # MinIO deleted its community images from Docker Hub in September 2026 and
+    # Quay now requires authentication, so `minio/minio` no longer pulls. This
+    # community rebuild packages the same MinIO server. Replace it with a
+    # supported build (or a managed S3 bucket) before relying on it.
+    image: ghcr.io/coollabsio/minio:latest
     container_name: ims-minio
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
@@ -110,15 +114,28 @@ services:
       - "9001:9001"
     volumes:
       - miniodata:/data
+    healthcheck:
+      # The image ships neither curl nor wget, but it does ship `mc`.
+      test:
+        - "CMD-SHELL"
+        - "mc alias set health http://127.0.0.1:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" >/dev/null && mc admin info health >/dev/null"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
     restart: unless-stopped
 
   minio-init:
-    image: minio/mc:latest
+    # Same image, which ships the `mc` client the entrypoint below uses.
+    image: ghcr.io/coollabsio/minio:latest
     container_name: ims-minio-init
-    depends_on: [minio]
+    depends_on:
+      minio:
+        # The healthcheck above guarantees a responding server, so no retry loop.
+        condition: service_healthy
     entrypoint: >
       /bin/sh -c "
-      until mc alias set local http://minio:9000 ${AWS_ACCESS_KEY_ID:-imsminio} ${AWS_SECRET_ACCESS_KEY:-imsminio-secret}; do sleep 2; done;
+      mc alias set local http://minio:9000 ${AWS_ACCESS_KEY_ID:-imsminio} ${AWS_SECRET_ACCESS_KEY:-imsminio-secret};
       mc mb --ignore-existing local/${AWS_BUCKET:-ims-local};
       mc anonymous set none local/${AWS_BUCKET:-ims-local};
       exit 0;"

@@ -330,3 +330,23 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 - The VPS is a single point of failure: off-box database backups and R2 file storage are mandatory mitigations.
 - Compose files are the deployment contract and must be committed.
 - Scaling beyond one box requires revisiting this ADR (move Postgres out, then app horizontal scaling).
+
+---
+
+## ADR-017: Community MinIO build for local Compose
+
+**Status:** Accepted · **Date:** 2026-11-12
+
+**Context:** ADR-009 specifies MinIO for local object storage. The stack pinned `minio/minio:latest` and `minio/mc:latest`, which no longer exist: MinIO deleted both repositories from Docker Hub around 12 September 2026, and the same images on `quay.io` began refusing anonymous pulls on 24 September 2026. MinIO's community edition is source-only and archived, so no official image is coming back. `docker compose up` failed with `pull access denied for minio/minio`, which reads like an authentication problem but is not one.
+
+**Decision:** Local development uses `ghcr.io/coollabsio/minio:latest`, a community rebuild of the MinIO server that also ships the `mc` client the bucket-init service needs. This affects the local environment only: staging and production keep using Cloudflare R2 (ADR-009), and no application code changed.
+
+**Alternatives:** Build MinIO from source in our own Dockerfile (rejected: a Go toolchain and build minutes for a dev-only dependency); use a local-disk disk in development (rejected: S3 semantics — path-style URLs, signed URLs, bucket policies — would go untested until staging, where they are hardest to debug); substitute another S3-compatible server such as SeaweedFS (viable, but moves the dev environment further from production for no benefit while a MinIO rebuild exists).
+
+**Reason:** Keeps local storage behaviour identical to production S3, at zero maintenance cost, and unblocks the stack immediately.
+
+**Consequences:**
+- We do not control that build. It is unofficial, AGPL-licensed, and not maintained by MinIO Inc., so local MinIO is **development-only**. It publishes host ports 9000/9001 — never run this stack on a publicly reachable host.
+- The image reports `RELEASE.2025-10-15T17-29-55Z`, which is the release that fixes **CVE-2025-62506** (GHSA-jjjj-jwhf-8rgr, CVSS 8.1 — a service-account and STS session-policy bypass leading to privilege escalation), so this build is not knowingly exposed to it. Beware the trap: the *official* Docker Hub tags froze at `RELEASE.2025-09-07T16-13-09Z`, **before** the fix, so restoring an old `minio/minio` tag from a mirror or cache would reintroduce the vulnerability while looking like a harmless rollback.
+- `:latest` on an unmaintained repository can move or vanish. If the tag breaks, pin by digest (`sha256:69b55a1c…`) or switch to a maintained S3 implementation.
+- Revisit this ADR once a supported local S3 server is chosen. Production is unaffected either way.
