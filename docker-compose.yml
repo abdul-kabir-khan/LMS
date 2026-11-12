@@ -103,7 +103,7 @@ services:
     # Quay now requires authentication, so `minio/minio` no longer pulls. This
     # community rebuild packages the same MinIO server. Replace it with a
     # supported build (or a managed S3 bucket) before relying on it.
-    image: ghcr.io/coollabsio/minio:latest
+    image: ghcr.io/coollabsio/minio:latest@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
     container_name: ims-minio
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
@@ -127,7 +127,7 @@ services:
 
   minio-init:
     # Same image, which ships the `mc` client the entrypoint below uses.
-    image: ghcr.io/coollabsio/minio:latest
+    image: ghcr.io/coollabsio/minio:latest@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
     container_name: ims-minio-init
     depends_on:
       minio:

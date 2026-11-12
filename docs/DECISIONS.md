@@ -320,7 +320,7 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 
 **Context:** Low initial operating cost is an explicit project principle. Expected traffic is modest and predictable.
 
-**Decision:** One VPS runs Docker Compose: app (PHP-FPM + Nginx), queue worker, scheduler, PostgreSQL, Redis, and Moodle. Object storage and error tracking are external managed services. CI on GitHub Actions runs Pint, Larastan, PHPUnit, and the front-end build; deploys are automated from `main` after green CI with a manual approval gate.
+**Decision:** One VPS runs Docker Compose: app (PHP-FPM + Nginx), queue worker, scheduler, PostgreSQL, Redis, and Moodle. Object storage and error tracking are external managed services. CI on GitHub Actions runs Pint, Larastan, PHPUnit, the front-end build, and an integration job that hits `/health` against real Postgres, Redis and MinIO service containers; deploys are automated from `main` after green CI with a manual approval gate.
 
 **Alternatives:** Kubernetes (rejected: enormous overhead at this scale), managed PaaS for both apps (viable but costlier and constrains Moodle's cron/storage), shared hosting (rejected: no queue workers, no control).
 
@@ -348,5 +348,6 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 **Consequences:**
 - We do not control that build. It is unofficial, AGPL-licensed, and not maintained by MinIO Inc., so local MinIO is **development-only**. It publishes host ports 9000/9001 — never run this stack on a publicly reachable host.
 - The image reports `RELEASE.2025-10-15T17-29-55Z`, which is the release that fixes **CVE-2025-62506** (GHSA-jjjj-jwhf-8rgr, CVSS 8.1 — a service-account and STS session-policy bypass leading to privilege escalation), so this build is not knowingly exposed to it. Beware the trap: the *official* Docker Hub tags froze at `RELEASE.2025-09-07T16-13-09Z`, **before** the fix, so restoring an old `minio/minio` tag from a mirror or cache would reintroduce the vulnerability while looking like a harmless rollback.
-- `:latest` on an unmaintained repository can move or vanish. If the tag breaks, pin by digest (`sha256:69b55a1c…`) or switch to a maintained S3 implementation.
+- The image reference is **pinned by digest** — `ghcr.io/coollabsio/minio:latest@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9` — rather than floated on `:latest`. On an unmaintained repository the tag can be deleted or repointed; a digest is the only reference that cannot change underneath us. The pinned value is the multi-arch **manifest list**, so amd64 CI runners and Apple Silicon machines both resolve it. Bumping it is a deliberate commit, reviewed like any other dependency change.
+- GitHub Actions exercises `/health` against real Postgres, Redis and MinIO service containers (the `integration` job), so this configuration is proven on every pull request instead of only by whoever runs Compose locally.
 - Revisit this ADR once a supported local S3 server is chosen. Production is unaffected either way.

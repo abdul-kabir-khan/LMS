@@ -104,7 +104,9 @@ final class HealthController
         try {
             $pong = Redis::connection()->ping();
 
-            return $this->result(true, true, (string) $pong, $startedAt);
+            // phpredis returns bool, Predis returns "+PONG"; normalise so the
+            // probe reports the same detail whichever client is configured.
+            return $this->result(true, true, $pong === true ? 'PONG' : (string) $pong, $startedAt);
         } catch (Throwable $e) {
             return $this->failed('redis', true, $e, $startedAt);
         }

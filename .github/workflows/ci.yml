@@ -52,6 +52,128 @@ jobs:
       - name: Tests (PHPUnit)
         run: php artisan test
 
+  integration:
+    name: Health against real services
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # The unit suite fakes all three dependencies, so the critical paths that
+    # only break against real services — the PostgreSQL dialect, the phpredis
+    # driver, S3 request signing — are exercised here instead.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ims
+          POSTGRES_USER: ims
+          POSTGRES_PASSWORD: secret
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U ims -d ims"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - '6379:6379'
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      # Same digest-pinned community build as docker-compose.yml (ADR-017).
+      minio:
+        image: ghcr.io/coollabsio/minio:latest@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+        env:
+          MINIO_ROOT_USER: imsminio
+          MINIO_ROOT_PASSWORD: imsminio-secret
+        ports:
+          - '9000:9000'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: intl, pdo_pgsql, bcmath, gd, zip, redis, mbstring, dom, fileinfo
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      # `artisan serve` only forwards an allowlist of variables to the server it
+      # spawns, so job-level env vars would never reach the request. The values
+      # must live in `.env` — the same file the app reads locally.
+      # MOODLE_BASE_URL is cleared because the template points at the Compose
+      # service name, which would fail the probe and report `degraded`.
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          sed -i \
+            -e 's|^APP_ENV=.*|APP_ENV=testing|' \
+            -e 's|^APP_URL=.*|APP_URL=http://127.0.0.1:8000|' \
+            -e 's|^DB_HOST=.*|DB_HOST=127.0.0.1|' \
+            -e 's|^REDIS_HOST=.*|REDIS_HOST=127.0.0.1|' \
+            -e 's|^AWS_ENDPOINT=.*|AWS_ENDPOINT=http://127.0.0.1:9000|' \
+            -e 's|^AWS_BUCKET=.*|AWS_BUCKET=ims-health|' \
+            -e 's|^MOODLE_BASE_URL=.*|MOODLE_BASE_URL=|' \
+            .env
+          php artisan key:generate --ansi
+
+      # MinIO has no health-cmd here because the image carries no curl/wget;
+      # the loop below doubles as the readiness wait. `docker exec` reuses the
+      # service container's own `mc`, so nothing extra is installed on the runner.
+      - name: Create object storage bucket
+        run: |
+          for attempt in $(seq 1 30); do
+            if docker exec ${{ job.services.minio.id }} sh -c \
+              "mc alias set local http://127.0.0.1:9000 imsminio imsminio-secret > /dev/null && mc mb --ignore-existing local/ims-health"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MinIO never accepted the bucket creation" >&2
+          exit 1
+
+      - name: Migrate the real database
+        run: php artisan migrate --force --ansi
+
+      - name: Exercise /health
+        run: |
+          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/serve.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health -o /tmp/health.json && break
+            sleep 2
+          done
+
+          if [ ! -s /tmp/health.json ]; then
+            echo "No response from /health" >&2
+            cat /tmp/serve.log >&2
+            exit 1
+          fi
+
+          cat /tmp/health.json
+
+          # Each assertion names the real backend, so a silent fallback to
+          # sqlite, the array cache or the local disk cannot pass.
+          jq -e '.status == "ok"' /tmp/health.json
+          jq -e '.checks.database.ok and .checks.database.detail == "pgsql"' /tmp/health.json
+          jq -e '.checks.redis.ok and .checks.redis.detail == "PONG"' /tmp/health.json
+          jq -e '.checks.storage.ok and .checks.storage.detail == "s3"' /tmp/health.json
+
   assets:
     name: Front-end build
     runs-on: ubuntu-latest
