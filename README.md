@@ -55,7 +55,9 @@ docker compose exec app php artisan migrate --seed
 
 Then open <http://localhost:8080> for the app and <http://localhost:8080/health> for the probe.
 
-**`.env` must use the container hostnames** — `DB_HOST=postgres`, `REDIS_HOST=redis`, `AWS_ENDPOINT=http://minio:9000` — exactly as `.env.example` does. A `.env` pointed at `127.0.0.1` works for `artisan` on the host but makes the containers talk to themselves, and `/health` then reports `unavailable`.
+Your host `.env` does not need container hostnames. `docker-compose.yml` overrides `DB_CONNECTION`, `DB_HOST`, `REDIS_HOST`, `CACHE_STORE`, `QUEUE_CONNECTION`, `SESSION_DRIVER` and the S3 endpoint _after_ loading `.env`, so a `.env` set up for `artisan` on the host (`sqlite`, `local` disk, `127.0.0.1`) still produces containers that talk to PostgreSQL, Redis and MinIO. Only `APP_KEY`, credentials and the bucket name are read from `.env` — generate the key first.
+
+Services start in health order: `app` waits for PostgreSQL, Redis and MinIO to report healthy, and `nginx` waits for `app` before accepting traffic. Once `docker compose ps` shows every service `healthy`, the stack is genuinely serving. `app` is probed with PHP-FPM accepting connections on port 9000; `nginx` is probed through Laravel's `/up` route, which proves the request reaches a booted application.
 
 `/health` reports `degraded` while the `lms` profile is off, because `MOODLE_BASE_URL` points at a Moodle service that is not running. That is expected: Moodle is non-critical, so the endpoint still returns 200. Start it with `docker compose --profile lms up -d`.
 
