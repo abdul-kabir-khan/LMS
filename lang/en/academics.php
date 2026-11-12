@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+|--------------------------------------------------------------------------
+| Academics module strings
+|--------------------------------------------------------------------------
+*/
+
+return [
+    'program' => [
+        'label' => 'Program',
+        'plural' => 'Programs',
+        'code' => 'Code',
+        'code_hint' => 'Short institute-wide identifier, e.g. IT.',
+        'name' => 'Name',
+        'description' => 'Description',
+        'duration_months' => 'Duration (months)',
+        'is_active' => 'Active',
+        'is_active_hint' => 'Inactive programs stay on existing courses but cannot be chosen for new ones.',
+        'courses_count' => 'Courses',
+    ],
+
+    'course' => [
+        'label' => 'Course',
+        'plural' => 'Courses',
+        'program' => 'Program',
+        'branch' => 'Branch',
+        'code' => 'Course code',
+        'code_hint' => 'Unique within the branch, e.g. DIT-101.',
+        'name' => 'Name',
+        'slug' => 'Public slug',
+        'slug_hint' => 'Used in the public catalog URL. Generated from the name when left blank.',
+        'level' => 'Level',
+        'mode' => 'Delivery mode',
+        'duration_weeks' => 'Duration (weeks)',
+        'sessions_count' => 'Sessions',
+        'syllabus' => 'Syllabus',
+        'fee_total' => 'Total fee (PKR)',
+        'fee_total_hint' => 'Entered in rupees; stored as integer paisa.',
+        'is_published' => 'Published',
+        'is_published_hint' => 'Only published courses appear in the public catalog.',
+        'publish' => 'Publish',
+        'unpublish' => 'Unpublish',
+    ],
+
+    'mode' => [
+        'online' => 'Online',
+        'physical' => 'Physical',
+        'hybrid' => 'Hybrid',
+    ],
+
+    'fee_structure' => [
+        'label' => 'Fee structure',
+        'plural' => 'Fee structures',
+        'course' => 'Course',
+        'version' => 'Version',
+        'version_hint' => 'Versions are immutable: raise a new one instead of editing.',
+        'total' => 'Total (PKR)',
+        'components' => 'Components',
+        'component_name' => 'Component',
+        'component_amount' => 'Amount (PKR)',
+        'effective_from' => 'Effective from',
+        'mismatch' => 'The components add up to :sum, which does not match the total of :total.',
+        'immutable' => 'Fee structures cannot be edited. Create a new version instead.',
+    ],
+];

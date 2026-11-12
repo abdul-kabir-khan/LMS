@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Modules\Academics\Models\Course;
+use App\Modules\Academics\Models\FeeStructure;
+use App\Modules\Academics\Models\Program;
+use App\Modules\Academics\Policies\CoursePolicy;
+use App\Modules\Academics\Policies\FeeStructurePolicy;
+use App\Modules\Academics\Policies\ProgramPolicy;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Observers\AuditObserver;
@@ -44,6 +50,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Branch::class, BranchPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
 
+        Gate::policy(Program::class, ProgramPolicy::class);
+        Gate::policy(Course::class, CoursePolicy::class);
+        Gate::policy(FeeStructure::class, FeeStructurePolicy::class);
+
         // Super administrators bypass ability checks; their actions are audited.
         Gate::before(function (User $user): ?bool {
             return $user->isSuperAdmin() ? true : null;
@@ -56,6 +66,11 @@ class AppServiceProvider extends ServiceProvider
 
         Branch::observe($observer);
         User::observe($observer);
+
+        // Catalog and price changes are audited: they decide what students are charged.
+        Program::observe($observer);
+        Course::observe($observer);
+        FeeStructure::observe($observer);
     }
 
     /**

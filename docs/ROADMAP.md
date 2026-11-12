@@ -44,14 +44,15 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 
 ## Phase 2 — Academic Catalog and Students (2.5 weeks)
 
-- [ ] Branches, programs, courses (with publish state), fee structures (structure only)
+- [x] Branches (shipped in Phase 1), programs, courses (with publish state), fee structures (structure only, versioned and append-only)
 - [ ] Settings service (carried from Phase 1): currency, fee grace days, numbering prefixes, cached and branch-overridable
+- [x] Catalog seeders with realistic demo data (3 programs, 6 courses, first fee version each); student demo data arrives with student CRUD
 - [ ] Batches, timetable session generation and editing
 - [ ] Student CRUD, student ID sequence, status lifecycle
 - [ ] Guardians and student-guardian links
 - [ ] Document upload with type/expiry and signed download
 - [ ] Student search and list views with branch scoping
-- [ ] Seeders with realistic demo data (courses and students)
+- [ ] Seeders with realistic demo data for students
 
 **Exit criteria:** staff can create a course, a batch with sessions, add a student with documents, and find that student by name/phone/ID. Cross-branch access tests pass.
 
