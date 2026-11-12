@@ -16,7 +16,8 @@ A student should never need to know which subsystem serves a feature.
 | Phase 0 — Discovery and architecture | **Complete** (2026-11-11) |
 | LMS selected | **Moodle 5.3 LTS** — ADR-001 |
 | IMS technology stack | **Laravel 13 / PHP 8.4 / PostgreSQL 16 / Redis** — ADR-002 |
-| Implementation | **Not started** — begins at Phase 1 of `docs/ROADMAP.md` |
+| Phase 1 — engineering foundation | **Built and verified** (2026-11-12) — manual MFA sign-in walkthrough and first CI run outstanding |
+| Implementation | **In progress** — Phase 2 next (see `docs/ROADMAP.md`) |
 
 Architecture and technology decisions are recorded in `docs/DECISIONS.md`. Treat them as binding until superseded by a new ADR.
 
@@ -40,6 +41,23 @@ Architecture and technology decisions are recorded in `docs/DECISIONS.md`. Treat
 | Error tracking | Sentry (PHP + JS) | — |
 
 Rationale for each choice is in `docs/ARCHITECTURE.md` §3 and `docs/DECISIONS.md`.
+
+## Running locally
+
+Requires Docker Desktop. The whole stack — app, nginx, queue worker, scheduler, PostgreSQL, Redis, MinIO and Mailpit — starts with one command:
+
+```bash
+cp .env.example .env
+php artisan key:generate          # or: APP_KEY=base64:$(openssl rand -base64 32)
+docker compose up -d --build
+docker compose exec app php artisan migrate --seed
+```
+
+Then open <http://localhost:8080> for the app and <http://localhost:8080/health> for the probe.
+
+**`.env` must use the container hostnames** — `DB_HOST=postgres`, `REDIS_HOST=redis`, `AWS_ENDPOINT=http://minio:9000` — exactly as `.env.example` does. A `.env` pointed at `127.0.0.1` works for `artisan` on the host but makes the containers talk to themselves, and `/health` then reports `unavailable`.
+
+`/health` reports `degraded` while the `lms` profile is off, because `MOODLE_BASE_URL` points at a Moodle service that is not running. That is expected: Moodle is non-critical, so the endpoint still returns 200. Start it with `docker compose --profile lms up -d`.
 
 ## Documentation
 

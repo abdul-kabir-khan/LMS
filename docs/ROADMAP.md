@@ -32,17 +32,20 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 - [x] MFA (TOTP) for staff + enforcement
 - [x] Audit logging service + `plt_audit_logs`
 - [x] Base layout: navigation shell, RTL-safe primitives, self-contained error pages
-- [ ] `Money` value object, `Money` tests, `Settings` service
+- [x] `Money` value object and `Money` tests (`Settings` service deferred to Phase 2 — see below)
 - [x] `/health` endpoint (database, Redis, storage, Moodle). Sentry installed; DSN wiring in staging still open
 - [x] Filament panel bootstrapped with roles visible
 
 **Exit criteria:** a seeded super admin can log in with MFA, create a branch and a staff user, and every action appears in the audit log. CI is green and blocks on failure. Compose brings the whole stack up with one command.
+
+**Deferred:** the `Settings` service moves to Phase 2. Phase 1 has no consumer for it — launch defaults live in `config/institute.php`, branch-specific values live on the branch record, and anything else is a constant. Phase 2 is where institutional values first need to change without a deploy (default currency, fee grace days, student-number prefix). Building the store before the features that read it would produce settings nobody exercises, which is exactly the kind of untested surface this project avoids. Recorded here so it is a deliberate deferral rather than a silently dropped checkbox.
 
 ---
 
 ## Phase 2 — Academic Catalog and Students (2.5 weeks)
 
 - [ ] Branches, programs, courses (with publish state), fee structures (structure only)
+- [ ] Settings service (carried from Phase 1): currency, fee grace days, numbering prefixes, cached and branch-overridable
 - [ ] Batches, timetable session generation and editing
 - [ ] Student CRUD, student ID sequence, status lifecycle
 - [ ] Guardians and student-guardian links
