@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+|--------------------------------------------------------------------------
+| Platform module strings
+|--------------------------------------------------------------------------
+|
+| Every user-facing string lives here, never inline in a view or component
+| (ADR-015). Urdu and Pashto files will mirror this structure.
+|
+*/
+
+return [
+    'created_at' => 'Created',
+    'never' => 'Never',
+
+    'branch' => [
+        'label' => 'Branch',
+        'plural' => 'Branches',
+        'code' => 'Code',
+        'code_hint' => 'Short unique code, used on receipts and student numbers.',
+        'name' => 'Name',
+        'address' => 'Address',
+        'phone' => 'Phone',
+        'email' => 'Email',
+        'timezone' => 'Timezone',
+        'timezone_hint' => 'IANA timezone, e.g. Asia/Karachi.',
+        'currency' => 'Currency',
+        'is_active' => 'Active',
+        'is_active_hint' => 'Inactive branches cannot accept new enrolments.',
+        'users_count' => 'Users',
+    ],
+
+    'user' => [
+        'label' => 'User',
+        'plural' => 'Users',
+        'name' => 'Name',
+        'email' => 'Email',
+        'branch_hint' => 'The branch this account belongs to.',
+        'status' => 'Status',
+        'status_active' => 'Active',
+        'status_suspended' => 'Suspended',
+        'status_inactive' => 'Inactive',
+        'roles' => 'Roles',
+        'roles_hint' => 'Roles determine what this account can do.',
+        'password' => 'Password',
+        'password_hint' => 'Minimum 10 characters. Leave blank to keep the current password.',
+        'locale' => 'Language',
+        'last_login' => 'Last login',
+    ],
+];

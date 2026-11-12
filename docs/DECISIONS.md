@@ -1,0 +1,332 @@
+# Architecture Decision Records
+
+Binding decisions for this project. A decision changes only by adding a new ADR that supersedes it.
+
+Status values: `Proposed` · `Accepted` · `Superseded by ADR-XXX`
+
+## Index
+
+| ADR | Decision | Status |
+|---|---|---|
+| 001 | Moodle 5.3 LTS as the LMS | Accepted |
+| 002 | Laravel 13 modular monolith for the IMS | Accepted |
+| 003 | PostgreSQL 16 + Redis 7 as the data layer | Accepted |
+| 004 | Filament 5 / Livewire 4 / Tailwind 4 UI stack | Accepted |
+| 005 | IMS is system of record for attendance | Accepted |
+| 006 | IMS is system of record for certificates | Accepted |
+| 007 | Moodle integration via Web Services REST + OIDC only | Accepted |
+| 008 | Transactional outbox + queued sync jobs with idempotency | Accepted |
+| 009 | S3-compatible object storage for all files | Accepted |
+| 010 | Single branch at launch, multi-branch schema from day one | Accepted |
+| 011 | Money as integer minor units; no floats | Accepted |
+| 012 | IMS issues OIDC identities for SSO; session auth for first-party UI | Accepted |
+| 013 | Gateway adapter pattern; ledger is financial truth | Accepted |
+| 014 | Progressive Web App instead of a native mobile app for v1 | Accepted |
+| 015 | English at launch, RTL-ready architecture | Accepted |
+| 016 | Docker Compose on a single VPS; GitHub Actions CI | Accepted |
+
+---
+
+## ADR-001: Moodle 5.3 LTS as the LMS
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** The institute needs course delivery, assessments, and progress tracking. Rebuilding an LMS is out of scope by project principle. Candidates were Moodle and Open edX; two other names in the original list were unverifiable and dropped.
+
+**Decision:** Use Moodle 5.3 LTS (security support to 2029-10-01) as the learning system. It owns courses, content, activities, quizzes, gradebook, learning progress and completion.
+
+**Alternatives:** Open edX (rejected: operational weight and authoring complexity disproportionate to institute scale), custom LMS (rejected: violates the core project principle).
+
+**Reason:** Best weighted score (83.4 vs 73.0), strongest assessment tooling, cheapest to operate, same runtime language as the IMS, and a multi-year support window.
+
+**Consequences:**
+- The team must learn Moodle's Web Services surface and admin operations.
+- Moodle's theming limits how far the LMS UI can be unified with the IMS; mitigate by deep-linking and consistent navigation rather than rewriting themes.
+- Plugin choices become upgrade liabilities; keep the set minimal and documented.
+- An annual Moodle upgrade task enters the roadmap.
+
+---
+
+## ADR-002: Laravel 13 modular monolith for the IMS
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** The IMS covers admissions, students, academics, finance, attendance, exams, certificates and reporting. Team size is small. Expected load is hundreds of concurrent users, not millions.
+
+**Decision:** Build the IMS as a **single Laravel 13 application on PHP 8.4**, organized internally into modules (Admissions, Students, Academics, Finance, Learning, Notifications, Reporting, Platform) with explicit boundaries: each module owns its models, actions, and migrations.
+
+**Alternatives:** Microservices (rejected: distributed-systems cost with no scaling need), NestJS/TypeScript backend (rejected: splits the team's language across two runtimes and forfeits PHP-side Moodle reuse), Django (viable, but second-best on ecosystem fit for this domain).
+
+**Reason:** One deployable, one database, one language shared with Moodle, mature first-party support for auth, queues, mail, storage, scheduling, and payments. Module boundaries keep a future extraction option open without paying for it now.
+
+**Consequences:**
+- Module boundaries must be enforced by review and static analysis, not by the network.
+- The app must scale vertically first; Redis cache, queue workers and read optimization are the scaling levers.
+- Cross-module access goes through service classes/events, never by reaching into another module's Eloquent models from a controller.
+
+---
+
+## ADR-003: PostgreSQL 16 + Redis 7 as the data layer
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Financial records, branch scoping, reporting queries and Moodle coexistence all need a single relational store.
+
+**Decision:** PostgreSQL 16+ as the only relational database. Redis 7 for cache, queues, sessions, and locks.
+
+**Alternatives:** MySQL/MariaDB (rejected: weaker window functions/JSON handling for reporting, and PostgreSQL is Moodle's recommended pairing at this version), SQLite (rejected for production; acceptable only for throwaway local checks).
+
+**Reason:** Strong constraints, transactional integrity, excellent aggregate/reporting queries, native JSONB, and one operational model shared with Moodle.
+
+**Consequences:**
+- Use PostgreSQL-specific features deliberately (partial indexes, generated columns, `citext` for emails) and document them.
+- Redis is not durable storage; nothing authoritative may live only in Redis.
+
+---
+
+## ADR-004: Filament 5 / Livewire 4 / Tailwind 4 UI stack
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** The IMS is CRUD-heavy with ~40 entities and 8 roles. Admin productivity matters more than front-end novelty. A separate SPA would require a second API contract and a second auth story.
+
+**Decision:** Server-driven UI. **Filament 5** panels for admin/staff/instructor operations, **Livewire 4 + Alpine.js** with **Tailwind CSS 4** for the public site and student portal.
+
+**Alternatives:** Inertia + React (rejected: more moving parts for little gain here), separate Next.js frontend (rejected: duplicates auth, adds a deployable, complicates branch scoping), plain Blade (rejected: no reactivity for tables/forms).
+
+**Reason:** Fastest path to a working, permission-aware admin surface; one language end to end; no separate API to secure and version for the first-party UI.
+
+**Consequences:**
+- Heavy interactivity should stay in Livewire components; avoid custom JS sprawl.
+- Filament resource policies are the enforcement point for admin authorization — every resource gets a policy.
+- Tailwind 4 logical utilities are mandatory for RTL readiness (ADR-015).
+
+---
+
+## ADR-005: IMS is system of record for attendance
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Attendance was marked "TBD" between systems. The institute runs physical classes where attendance is taken at the door and online classes where engagement happens in the LMS. Two competing records would make reporting meaningless.
+
+**Decision:** **IMS owns attendance.** Records are per student per timetable session (physical, online, or hybrid), with statuses: present, absent, late, excused, and source: manual, QR check-in, imported.
+
+LMS activity completion is **signal, not attendance**: the IMS may read it to flag low engagement, but it never creates or overrides an attendance record.
+
+**Alternatives:** LMS owns attendance (rejected: cannot represent physical sessions or room-level check-in), dual ownership (rejected: violates single-source-of-truth).
+
+**Reason:** Attendance drives fee eligibility, certificate eligibility, and institute compliance reporting — all IMS concerns. The IMS knows the timetable; Moodle does not.
+
+**Consequences:**
+- The IMS needs its own timetable and check-in screens, including a phone-friendly QR check-in page.
+- Attendance percentages are computed in the IMS and must be reproducible/auditable.
+- For online sessions, staff may review LMS completion as supporting evidence; the attendance edit is still an explicit IMS action (audited).
+
+---
+
+## ADR-006: IMS is system of record for certificates
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Certificates were marked "TBD". Moodle can auto-issue course certificates; the institute issues its own branded, verifiable certificates with serial numbers.
+
+**Decision:** **IMS owns certificate issuance, numbering and verification.** A certificate is created only when IMS eligibility rules pass (attendance threshold, fee clearance, result status). Each certificate has a unique serial and a public verification endpoint.
+
+Moodle completion certificates are optional learning artefacts and are **not** authoritative; if enabled, they must be visually distinguishable from institute certificates.
+
+**Alternatives:** LMS owns certificates (rejected: no fee clearance, no institute serial sequence, no public verification), both issue authoritative certificates (rejected: confusing, unforgeable claim ambiguity).
+
+**Reason:** Eligibility depends on finance and attendance data that only the IMS holds. A verifiable serial + public lookup is the anti-fraud requirement.
+
+**Consequences:**
+- Certificate revocation is a first-class operation (revoked certificates must fail verification).
+- PDF generation and template versioning belong to the IMS (store the template version on the certificate record).
+- Certificates already issued are immutable; corrections are re-issues that reference the original.
+
+---
+
+## ADR-007: Moodle integration via Web Services REST + OIDC only
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Direct database access to Moodle would be fast to write and catastrophic to maintain: it breaks on upgrade, bypasses validation, and corrupts caches.
+
+**Decision:** All LMS interaction uses, in order of preference: (1) Moodle Web Services (REST, token auth), (2) OIDC for SSO, (3) supported plugin extension points, (4) core events observed from a small local plugin. **Direct SQL against Moodle's schema is prohibited.**
+
+**Alternatives:** Direct DB (rejected), full Moodle-as-headless via a custom plugin API (deferred: only if the WS surface proves insufficient).
+
+**Reason:** Upgrade safety, validation integrity, and auditability. Moodle's WS layer is stable and documented.
+
+**Consequences:**
+- Some desired data may require several WS calls or be unavailable; these become pull jobs, not schema hacks.
+- The integration layer needs an anti-corruption layer translating IMS concepts to Moodle WS payloads (see `API_AND_INTEGRATION.md`).
+- Every WS function used must be recorded in the integration doc.
+
+---
+
+## ADR-008: Transactional outbox + queued sync jobs with idempotency
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Enrollment in the IMS must create a Moodle enrollment. Moodle may be down, slow, or reject the call. Doing this synchronously inside the HTTP request creates a system where a Moodle outage blocks admissions.
+
+**Decision:** Domain actions write an **outbox record inside the same database transaction**. A queued worker drains the outbox, calls Moodle, and records the outcome. Every sync job carries an idempotency key and moves through an explicit state machine (`pending → processing → succeeded | failed → retrying → dead`).
+
+**Alternatives:** Synchronous in-request calls (rejected: availability coupling), event bus/broker (rejected: new infrastructure for no added need at this scale).
+
+**Reason:** Guarantees "no lost enrollment" without adding infrastructure; failures are inspectable and manually retryable by staff.
+
+**Consequences:**
+- Sync is eventually consistent; the UI must show per-student LMS state as a status, never assume success.
+- Workers must be run as supervised processes; queue backlog is an operational metric with an alert.
+- Every integration write path needs an idempotency key stored on the IMS side.
+
+---
+
+## ADR-009: S3-compatible object storage for all files
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Applications upload CNIC scans, photos, transcripts, payment receipts and generated PDFs. Local disk on a single VPS does not survive resizing and complicates backup.
+
+**Decision:** All user files go to **S3-compatible storage** — Cloudflare R2 in production, MinIO in local Docker Compose. The database stores metadata only (key, size, mime, checksum, uploader, visibility).
+
+**Alternatives:** Local disk (rejected: backup/scale coupling), database BLOBs (rejected: bloat and slow backups).
+
+**Reason:** Cheap, durable, off-box, and independent of application host lifecycle. R2 avoids egress fees.
+
+**Consequences:**
+- Private files are served through short-lived signed URLs, never public buckets.
+- Uploads are validated before storage and virus-scanned where enabled.
+- Deleting a file is a soft delete of metadata plus a lifecycle-policy purge, so audit records survive.
+
+---
+
+## ADR-010: Single branch at launch, multi-branch schema from day one
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** The institute starts with one physical location but the requirements list branches, branch administrators and future expansion.
+
+**Decision:** Every branch-scoped entity carries a non-null `branch_id` from the first migration. v1 enables exactly one active branch; multi-branch UI is enabled later without a data migration.
+
+**Alternatives:** No branch concept until needed (rejected: retrofitting tenancy into finance and attendance is a rewrite), full multi-tenant with tenant isolation (rejected: unnecessary complexity and cost).
+
+**Reason:** Branch is both an operational and a security boundary. Adding the column later means backfilling every table and auditing every query.
+
+**Consequences:**
+- A global scope / policy layer enforces branch filtering; no query may bypass it without an explicit, reviewed exception.
+- Branch administrators are hard-scoped; super admins may act across branches with audit logging.
+
+---
+
+## ADR-011: Money as integer minor units; no floats
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Fees, installments, discounts, partial payments and refunds must reconcile exactly. Floating-point rounding produces unaccountable one-paisa errors.
+
+**Decision:** All monetary values are stored and computed as **integers in paisa** (1 PKR = 100 paisa). Currency is stored alongside. Formatting to `Rs 1,234.50` happens only at the presentation layer. Discounts and percentages are computed with explicit rounding rules and the resulting amount is stored, not recomputed later.
+
+**Alternatives:** `DECIMAL(12,2)` (acceptable but chosen against for uniformity with JS/PHP arithmetic), floats (rejected outright).
+
+**Reason:** Exact arithmetic, trivial equality/f reconciliation, no drift.
+
+**Consequences:**
+- Helper value objects (`Money`) are the only way to do arithmetic.
+- Reports never re-derive historical amounts; they sum stored values.
+- Rounding rule must be documented once and applied everywhere (half-up to the paisa).
+
+---
+
+## ADR-012: IMS issues OIDC identities for SSO; session auth for first-party UI
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Students and staff must reach both IMS and Moodle with one login, and Moodle must not hold its own credential store.
+
+**Decision:** The IMS is the identity source. It exposes an **OIDC provider** (authorization code + PKCE) consumed by Moodle's OIDC login plugin. First-party IMS pages use Laravel's session guard; API integrations use scoped tokens (Sanctum); the OIDC provider issues short-lived tokens for Moodle only.
+
+**Alternatives:** Keycloak/Authentik as a separate IdP (rejected: another service to run and secure; revisit if a third system appears), SAML (rejected: heavier and worse tooling), local Moodle accounts (rejected: two credential stores, divergent password policy).
+
+**Reason:** One credential, one MFA policy, one deactivation path. Revoking a user in the IMS terminates LMS access.
+
+**Consequences:**
+- Moodle self-registration and manual accounts are disabled.
+- Deactivation must also suspend the Moodle account (outbox job, ADR-008).
+- The OIDC implementation is security-critical: tests must cover code replay, PKCE verification, redirect-URI allowlisting, and token expiry.
+
+---
+
+## ADR-013: Gateway adapter pattern; ledger is financial truth
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Online payments will come from at least one Pakistani aggregator, plus cash and bank transfer recorded by staff. Gateways retry, duplicate, and lie about state.
+
+**Decision:** Define a `PaymentGateway` contract (initiate, verify signature, parse callback, refund status). Implement adapters per provider. A verified callback **never** writes a payment directly; it enqueues an idempotent command keyed by gateway transaction ID which appends to the IMS payment ledger. Client-supplied amounts/statuses are never trusted.
+
+**Alternatives:** Direct gateway SDK calls scattered in controllers (rejected: untestable, unauditable), external subscription billing (rejected: not the business model).
+
+**Reason:** Testability, provider portability, and a single audited write path for money.
+
+**Consequences:**
+- Amounts are validated against the stored invoice before crediting.
+- Duplicate callbacks are no-ops.
+- Manual payments require an actor, a reference, and an optional receipt file; all are audited.
+
+---
+
+## ADR-014: Progressive Web App instead of a native mobile app for v1
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Students will mostly use phones. A native app means two more codebases and app-store operations.
+
+**Decision:** Ship a responsive, installable **PWA** (manifest, service worker, offline shell for previously viewed pages). Moodle's official app covers off-platform learning.
+
+**Alternatives:** React Native/Flutter app (deferred), do nothing (rejected: mobile is the primary channel).
+
+**Reason:** One codebase, instant updates, no store review.
+
+**Consequences:**
+- No offline writes; offline shows cached shell plus a clear "you are offline" state.
+- Push notifications are out of scope for v1; email and in-app remain the channels.
+
+---
+
+## ADR-015: English at launch, RTL-ready architecture
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Users are primarily Urdu speakers; the institute wants English first and Urdu/Pashto later. Both later languages are RTL.
+
+**Decision:** English is the only active locale in v1, but every user-facing string is a translation key, and all layout uses RTL-safe primitives (Tailwind logical properties, `dir` on `<html>` from locale). No physical `left`/`right` utilities in new code.
+
+**Alternatives:** Hardcode English and retrofit (rejected: RTL retrofits touch every view), launch multilingual (rejected: doubles content QA with no validated demand).
+
+**Reason:** The cost is near-zero now and very high later.
+
+**Consequences:**
+- Reviewers reject PRs introducing hardcoded UI strings or physical direction utilities.
+- Numbers, dates and currency use a single formatting layer (`intl`/Carbon) so locale switching is central.
+- Generated PDFs must be tested in both directions once RTL is enabled.
+
+---
+
+## ADR-016: Docker Compose on a single VPS; GitHub Actions CI
+
+**Status:** Accepted · **Date:** 2026-11-11
+
+**Context:** Low initial operating cost is an explicit project principle. Expected traffic is modest and predictable.
+
+**Decision:** One VPS runs Docker Compose: app (PHP-FPM + Nginx), queue worker, scheduler, PostgreSQL, Redis, and Moodle. Object storage and error tracking are external managed services. CI on GitHub Actions runs Pint, Larastan, PHPUnit, and the front-end build; deploys are automated from `main` after green CI with a manual approval gate.
+
+**Alternatives:** Kubernetes (rejected: enormous overhead at this scale), managed PaaS for both apps (viable but costlier and constrains Moodle's cron/storage), shared hosting (rejected: no queue workers, no control).
+
+**Reason:** Reproducible environments, cheap, and portable to a bigger box or a managed provider later without rewriting anything.
+
+**Consequences:**
+- The VPS is a single point of failure: off-box database backups and R2 file storage are mandatory mitigations.
+- Compose files are the deployment contract and must be committed.
+- Scaling beyond one box requires revisiting this ADR (move Postgres out, then app horizontal scaling).

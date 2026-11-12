@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="{{ \App\Support\Locale::htmlLang() }}" dir="{{ \App\Support\Locale::direction() }}">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="color-scheme" content="light">
+
+        <title>@yield('title', config('app.name'))</title>
+
+        {{-- Assets are optional in development and required in production (CI builds them). --}}
+        @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
+            @vite(['resources/css/app.css'])
+        @endif
+    </head>
+    <body class="flex min-h-screen flex-col bg-slate-50 text-slate-900 antialiased">
+        <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:start-3 focus:rounded-md focus:bg-emerald-700 focus:px-4 focus:py-2 focus:text-white">
+            {{ __('ui.nav.skip') }}
+        </a>
+
+        <header class="border-b border-slate-200 bg-white">
+            <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+                <a href="{{ route('home') }}" class="text-base font-semibold tracking-tight text-slate-900">
+                    {{ config('app.name') }}
+                </a>
+
+                <nav class="flex items-center gap-2 text-sm" aria-label="{{ __('ui.nav.primary') }}">
+                    <a href="{{ route('health') }}" class="rounded-md px-3 py-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+                        {{ __('ui.nav.status') }}
+                    </a>
+                    <a href="{{ url('/admin') }}" class="rounded-md bg-emerald-700 px-3 py-2 font-medium text-white hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+                        {{ __('ui.nav.portal') }}
+                    </a>
+                </nav>
+            </div>
+        </header>
+
+        <main id="main" class="mx-auto w-full max-w-6xl flex-1 px-6 py-12">
+            @yield('content')
+        </main>
+
+        <footer class="border-t border-slate-200 bg-white">
+            <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-6 py-6 text-sm text-slate-500">
+                <p>&copy; {{ date('Y') }} {{ config('app.name') }}</p>
+                <p>{{ __('ui.footer.locale_notice') }}</p>
+            </div>
+        </footer>
+    </body>
+</html>

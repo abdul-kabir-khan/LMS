@@ -1,0 +1,189 @@
+# Development Roadmap
+
+Estimates assume one experienced full-stack developer with AI assistance, part-time design support, and an available institute stakeholder for decisions. Durations are working weeks, not calendar promises.
+
+Phases are sequential. **Do not start a phase before the previous phase's exit criteria are met.**
+
+---
+
+## Phase 0 — Discovery and Architecture ✅ Complete (2026-11-11)
+
+- [x] Confirm business requirements
+- [x] Evaluate LMS candidates and select (Moodle 5.3 LTS — ADR-001)
+- [x] Define system boundaries
+- [x] Define data ownership, including attendance and certificates (ADR-005, ADR-006)
+- [x] Define integration strategy
+- [x] Select technology stack (ADR-002 to ADR-004)
+- [x] Approve architecture
+
+**Exit criteria:** `DECISIONS.md` contains accepted ADRs; `ARCHITECTURE.md`, `DATA_MODEL.md`, `API_AND_INTEGRATION.md`, `SECURITY.md` are complete and consistent. **Met.**
+
+---
+
+## Phase 1 — Engineering Foundation (2 weeks)
+
+- [x] Git repository, initial commit, `.gitignore` verified (branch protection is set on the remote, not locally)
+- [x] Laravel 13 skeleton on PHP 8.4; module directory structure created
+- [x] Docker Compose: app, nginx, postgres, redis, minio, mailpit, moodle (dev profile)
+- [x] `.env.example` complete and documented
+- [x] CI: Pint, Larastan level 6, PHPUnit, JS build; failing pipeline blocks merge
+- [x] Authentication: login, logout, password reset, email verification, session hardening
+- [x] RBAC: roles, permissions, branch scope, policies, seeded reference data
+- [x] MFA (TOTP) for staff + enforcement
+- [x] Audit logging service + `plt_audit_logs`
+- [x] Base layout: navigation shell, RTL-safe primitives, self-contained error pages
+- [ ] `Money` value object, `Money` tests, `Settings` service
+- [x] `/health` endpoint (database, Redis, storage, Moodle). Sentry installed; DSN wiring in staging still open
+- [x] Filament panel bootstrapped with roles visible
+
+**Exit criteria:** a seeded super admin can log in with MFA, create a branch and a staff user, and every action appears in the audit log. CI is green and blocks on failure. Compose brings the whole stack up with one command.
+
+---
+
+## Phase 2 — Academic Catalog and Students (2.5 weeks)
+
+- [ ] Branches, programs, courses (with publish state), fee structures (structure only)
+- [ ] Batches, timetable session generation and editing
+- [ ] Student CRUD, student ID sequence, status lifecycle
+- [ ] Guardians and student-guardian links
+- [ ] Document upload with type/expiry and signed download
+- [ ] Student search and list views with branch scoping
+- [ ] Seeders with realistic demo data (courses and students)
+
+**Exit criteria:** staff can create a course, a batch with sessions, add a student with documents, and find that student by name/phone/ID. Cross-branch access tests pass.
+
+---
+
+## Phase 3 — Admissions and Enrollment (3 weeks)
+
+- [ ] Public site: home, catalog, course detail, contact/FAQ
+- [ ] Applicant registration with email verification
+- [ ] Application form with document upload and duplicate guard
+- [ ] Application status tracking for applicants
+- [ ] Admissions review queue, decision with reason codes, notifications
+- [ ] Offers with seat hold and expiry job
+- [ ] Capacity enforcement under concurrency (atomic lock test)
+- [ ] Application → student conversion (idempotent)
+- [ ] Enrollment into a batch with eligibility checks
+- [ ] Seed/demo data for the funnel
+
+**Exit criteria:** a visitor applies, an officer approves, an offer is issued and accepted, and a student with an enrollment is created — end to end, with tests covering duplicate submission, expired offer, full batch, and conversion rerun.
+
+---
+
+## Phase 4 — Finance (3.5 weeks)
+
+- [ ] Fee assignment, discounts and scholarships with approval
+- [ ] Invoice generation (idempotent) and installment scheduling
+- [ ] Offline payment recording with receipt file
+- [ ] Gateway adapter contract + one live provider + fake adapter for tests
+- [ ] Payment webhook verification, idempotency, ledger posting
+- [ ] Receipts (numbering + PDF + email)
+- [ ] Refunds with two-person approval
+- [ ] Outstanding and aging reports; collections by period
+- [ ] Ledger reconciliation job and variance report
+
+**Exit criteria:** an invoice can be settled offline and online; duplicate webhooks cause no duplicate payments; refunds require two humans; the aging report equals the sum of the ledger for the same filter. Money tests cover rounding and overpayment.
+
+---
+
+## Phase 5 — LMS Integration (3 weeks)
+
+- [ ] Moodle 5.3 LTS instance configured: OIDC-only auth, self-registration off, WS user with allowlisted functions
+- [ ] OIDC provider in the IMS (authorization code + PKCE) with security tests
+- [ ] User provisioning via outbox (create/update/suspend)
+- [ ] Course mapping UI and `lrn_course_mappings`
+- [ ] Enrollment push and revocation on withdrawal/unpaid suspension
+- [ ] Nightly pull: completion, grades, last access → `lrn_progress_snapshots`
+- [ ] Integration Issues screen: failed/dead jobs with retry
+- [ ] Sync status surfaced per student and per enrollment
+- [ ] Deep links from student portal into mapped Moodle courses
+- [ ] Failure-injection tests: Moodle down, timeout, error payload, duplicate enrolment
+
+**Exit criteria:** a student accepts an offer, pays, enrolls, clicks "Start learning" and lands inside the correct Moodle course without a second login; withdrawing them removes access within one sync cycle; a Moodle outage produces dead jobs that can be retried successfully afterwards.
+
+---
+
+## Phase 6 — Attendance, Exams, Results, Certificates (3 weeks)
+
+- [ ] Attendance capture for a session (manual, mobile-first)
+- [ ] QR check-in with expiring session token
+- [ ] Attendance percentage computation and threshold alerts
+- [ ] Exam setup and marks entry with submission lock
+- [ ] Grade scales, result computation, publication with notification
+- [ ] Result card PDF
+- [ ] Certificate eligibility rules (attendance + fees + result)
+- [ ] Certificate issuance with serial, PDF, and template version
+- [ ] Public verification page; revocation and re-issue
+- [ ] Academic and attendance reports
+
+**Exit criteria:** attendance can be taken on a phone in under a minute; a student under the attendance threshold cannot be issued a certificate; an unpaid student cannot be issued a certificate; a certificate verifies publicly and fails verification after revocation.
+
+---
+
+## Phase 7 — Portals and Notifications (2.5 weeks)
+
+- [ ] Student dashboard, fee statement, attendance detail, results, certificates
+- [ ] Instructor dashboard, rosters, attendance, marks entry
+- [ ] Notification templates (localisation keys) and delivery logging
+- [ ] In-app notification centre
+- [ ] PWA manifest, service worker, offline shell
+- [ ] Accessibility pass (WCAG 2.2 AA) on primary flows
+- [ ] Mobile QA at 360 px
+
+**Exit criteria:** every role completes its primary daily task on a phone without horizontal scrolling; axe reports no critical issues on primary flows; notification failures are visible to admins.
+
+---
+
+## Phase 8 — Hardening and Launch (2.5 weeks)
+
+- [ ] Performance: index review, N+1 elimination, p95 targets measured and met
+- [ ] Security: ASVS L2 self-assessment, penetration test, findings closed
+- [ ] Backup automation + documented restore rehearsal
+- [ ] Monitoring: uptime, queue depth, outbox dead count, error rate; alerts wired
+- [ ] Seed production reference data (roles, permissions, grade scales, document types, branches)
+- [ ] Moodle production configuration and content migration plan for existing courses
+- [ ] Staff training material and a one-page operations runbook (deploy, rollback, retry sync, restore)
+- [ ] Go-live checklist signed off
+
+**Exit criteria:** all NFR targets measured; restore rehearsal passed; no open high/critical security findings; runbook exists and has been followed once by someone other than its author.
+
+---
+
+## Phase 9 — Post-Launch (ongoing)
+
+Ordered by expected value:
+
+- [ ] SMS and WhatsApp channels
+- [ ] Parent/guardian portal
+- [ ] Advanced analytics dashboard (cohort retention, instructor performance)
+- [ ] Accounting export / general ledger integration
+- [ ] Multi-branch rollout UI
+- [ ] AI learning assistant (only with a validated requirement and cost model)
+- [ ] Biometric or ID-card attendance hardware
+
+---
+
+## Milestones
+
+| Milestone | Meaning | Target |
+|---|---|---|
+| **M1** | Foundation ready — auth, RBAC, audit, CI, Compose | end of Phase 1 |
+| **M2** | Institute data model usable — catalog, batches, students | end of Phase 2 |
+| **M3** | Admissions live end to end | end of Phase 3 |
+| **M4** | Money is trustworthy — invoices, payments, ledger | end of Phase 4 |
+| **M5** | Learning connected — SSO and sync working | end of Phase 5 |
+| **M6** | Academics complete — attendance, results, certificates | end of Phase 6 |
+| **M7** | Production launch | end of Phase 8 |
+
+Total to launch: **~21–22 working weeks** with one developer. The critical path is Phase 3 → 4 → 5; Phases 6 and 7 can partially overlap with Phase 5 if a second pair of hands is available.
+
+## Sequencing Risks
+
+| Risk | Mitigation |
+|---|---|
+| Moodle SSO configuration takes longer than estimated | Spike it in week 1 of Phase 5 against staging before building the rest |
+| Gateway onboarding/approval delays (KYC, merchant account) | Start merchant onboarding during Phase 3; keep the fake adapter so development never blocks |
+| Stakeholder availability for decision points | Book weekly 30-min decision slots from Phase 1 |
+| Scope creep from "small" requests | Any addition to `PROJECT.md` §10 requires an ADR and a schedule swap, not an "also" |
+| Real content unavailable for Moodle | Author two representative courses in Phase 5 as a template for staff |
