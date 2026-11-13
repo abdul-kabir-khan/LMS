@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\Platform\Filament\Actions;
 
+use App\Modules\Academics\Models\Batch;
+use App\Modules\Academics\Models\Course;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Services\BranchMoveService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
@@ -33,6 +36,15 @@ final class MoveToBranchAction
                     ->label(__('platform.branch.move_target'))
                     ->options(fn (): array => Branch::query()->orderBy('name')->pluck('name', 'id')->all())
                     ->required(),
+
+                // A course carries its cohorts with it: moving it alone would leave
+                // batches scheduling a course another campus now owns.
+                Toggle::make('include_batches')
+                    ->label(__('platform.branch.move_with_batches'))
+                    ->helperText(__('platform.branch.move_with_batches_help'))
+                    ->default(true)
+                    ->visible(fn (Model $record): bool => $record instanceof Course
+                        && Batch::query()->where('course_id', $record->getKey())->exists()),
             ])
             ->modalHeading(__('platform.branch.move'))
             ->modalDescription(__('platform.branch.move_help'))
@@ -41,7 +53,11 @@ final class MoveToBranchAction
                 $target = Branch::query()->findOrFail((int) $data['branch_id']);
 
                 try {
-                    app(BranchMoveService::class)->move($record, $target);
+                    app(BranchMoveService::class)->move(
+                        $record,
+                        $target,
+                        (bool) ($data['include_batches'] ?? false),
+                    );
                 } catch (ValidationException $exception) {
                     Notification::make()
                         ->danger()

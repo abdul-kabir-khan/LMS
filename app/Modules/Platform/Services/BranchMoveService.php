@@ -10,6 +10,7 @@ use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Students\Models\Student;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -20,17 +21,22 @@ use Illuminate\Validation\ValidationException;
  * cannot do.
  *
  * Only a super administrator may move: the branch is a record's ownership, and a
- * move changes who can see it. Moves are refused while dependent records exist,
- * because a course's batches, or a batch's and student's enrollments, would keep
- * pointing at the old campus. Every move is audited by the model observers with a
- * before/after branch_id.
+ * move changes who can see it. Every move is audited by the model observers with
+ * a before/after branch_id.
+ *
+ * A course owns its batches, so it may be moved together with them. That is only
+ * allowed while none of those batches has enrolments: an enrolment ties a student
+ * to a campus, and moving it would silently move the student's history. Batches
+ * that have enrolments must be resolved (or the course left where it is) first.
  */
 final class BranchMoveService
 {
     /**
+     * @param  bool  $includeBatches  move a course's batches with it
+     *
      * @throws ValidationException when the move would break or collide
      */
-    public function move(Model $record, Branch $target): void
+    public function move(Model $record, Branch $target, bool $includeBatches = false): void
     {
         $actor = Auth::user();
 
@@ -44,48 +50,98 @@ final class BranchMoveService
 
         abort_unless($supported, 422, __('platform.branch.move_unsupported'));
 
-        if ((int) $record->getAttribute('branch_id') === (int) $target->getKey()) {
+        $targetBranchId = (int) $target->getKey();
+
+        if ((int) $record->getAttribute('branch_id') === $targetBranchId) {
             throw ValidationException::withMessages([
                 'branch_id' => __('platform.branch.same_branch'),
             ]);
         }
 
-        $this->assertNoDependents($record);
-        $this->assertIdentifierAvailable($record, (int) $target->getKey());
+        $batches = $record instanceof Course ? $this->batchesFor($record) : new Collection;
 
-        DB::transaction(function () use ($record, $target): void {
-            $record->update(['branch_id' => (int) $target->getKey()]);
+        if ($batches->isNotEmpty() && ! $includeBatches) {
+            throw ValidationException::withMessages([
+                'branch_id' => __('platform.branch.has_batches'),
+            ]);
+        }
+
+        if ($batches->isNotEmpty()) {
+            $this->assertBatchesMovable($batches, $targetBranchId);
+        }
+
+        $this->assertNoDependentEnrolments($record);
+        $this->assertIdentifierAvailable($record, $targetBranchId);
+
+        DB::transaction(function () use ($record, $batches, $targetBranchId): void {
+            foreach ($batches as $batch) {
+                $batch->update(['branch_id' => $targetBranchId]);
+            }
+
+            $record->update(['branch_id' => $targetBranchId]);
         });
     }
 
-    private function assertNoDependents(Model $record): void
+    /** @return Collection<int, Batch> */
+    private function batchesFor(Course $course): Collection
     {
-        if ($record instanceof Course) {
-            $batches = Batch::withoutBranchScope(
-                // @allow-cross-branch: counting dependants of the record being moved
-                fn (): int => Batch::query()->where('course_id', $record->getKey())->count(),
-            );
+        return Batch::withoutBranchScope(
+            // @allow-cross-branch: collecting the dependants that move with the course
+            fn (): Collection => Batch::query()->where('course_id', $course->getKey())->get(),
+        );
+    }
 
-            if ($batches > 0) {
-                throw ValidationException::withMessages([
-                    'branch_id' => __('platform.branch.has_batches'),
-                ]);
-            }
+    /** @param  Collection<int, Batch>  $batches */
+    private function assertBatchesMovable(Collection $batches, int $targetBranchId): void
+    {
+        $enrolments = Enrollment::withoutBranchScope(
+            // @allow-cross-branch: checking the batches being moved
+            fn (): int => Enrollment::query()->whereIn('batch_id', $batches->modelKeys())->count(),
+        );
+
+        if ($enrolments > 0) {
+            throw ValidationException::withMessages([
+                'branch_id' => __('platform.branch.batches_have_enrollments'),
+            ]);
         }
 
-        if ($record instanceof Batch || $record instanceof Student) {
-            $column = $record instanceof Batch ? 'batch_id' : 'student_id';
+        $movingCodes = $batches->pluck('code')->filter()->all();
 
-            $enrollments = Enrollment::withoutBranchScope(
-                // @allow-cross-branch: counting dependants of the record being moved
-                fn (): int => Enrollment::query()->where($column, $record->getKey())->count(),
-            );
+        $taken = Batch::withoutBranchScope(
+            // @allow-cross-branch: checking the target branch for a collision
+            fn (): array => Batch::query()
+                ->where('branch_id', $targetBranchId)
+                ->whereIn('code', $movingCodes)
+                ->pluck('code')
+                ->all(),
+        );
 
-            if ($enrollments > 0) {
-                throw ValidationException::withMessages([
-                    'branch_id' => __('platform.branch.has_enrollments'),
-                ]);
-            }
+        if ($taken !== []) {
+            throw ValidationException::withMessages([
+                'branch_id' => __('platform.branch.identifier_taken', [
+                    'identifier' => (string) $taken[0],
+                ]),
+            ]);
+        }
+    }
+
+    private function assertNoDependentEnrolments(Model $record): void
+    {
+        if (! $record instanceof Batch && ! $record instanceof Student) {
+            return;
+        }
+
+        $column = $record instanceof Batch ? 'batch_id' : 'student_id';
+
+        $enrolments = Enrollment::withoutBranchScope(
+            // @allow-cross-branch: counting dependants of the record being moved
+            fn (): int => Enrollment::query()->where($column, $record->getKey())->count(),
+        );
+
+        if ($enrolments > 0) {
+            throw ValidationException::withMessages([
+                'branch_id' => __('platform.branch.has_enrollments'),
+            ]);
         }
     }
 

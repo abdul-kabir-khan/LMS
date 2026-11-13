@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Modules\Academics\Filament\Resources\Courses\Pages\ListCourses;
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Enrollment;
@@ -14,8 +15,11 @@ use App\Modules\Platform\Services\BranchMoveService;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -81,6 +85,149 @@ final class BranchMoveTest extends TestCase
         $this->assertSame($course->getMorphClass().'.updated', $log->action);
         $this->assertSame($this->alpha->id, $log->before['branch_id'] ?? null);
         $this->assertSame($this->beta->id, $log->after['branch_id'] ?? null);
+    }
+
+    public function test_the_move_action_is_wired_up_for_super_admins_and_hidden_from_branch_admins(): void
+    {
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        Livewire::test(ListCourses::class)
+            ->assertActionVisible(TestAction::make('moveToBranch')->table($course));
+
+        $this->actingAs($this->branchAdmin);
+        app(BranchContext::class)->set($this->alpha->id);
+
+        Livewire::test(ListCourses::class)
+            ->assertActionHidden(TestAction::make('moveToBranch')->table($course));
+    }
+
+    public function test_a_super_admin_can_run_the_move_action_from_the_course_table(): void
+    {
+        $course = Course::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'code' => 'ACT-1',
+            'slug' => 'act-1',
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        Livewire::test(ListCourses::class)
+            ->callAction(
+                TestAction::make('moveToBranch')->table($course),
+                data: ['branch_id' => $this->beta->id],
+            );
+
+        $this->assertSame($this->beta->id, $course->fresh()->branch_id);
+    }
+
+    public function test_the_table_action_can_move_a_course_with_its_batches(): void
+    {
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+        $batch = Batch::factory()->create([
+            'course_id' => $course->id,
+            'branch_id' => $this->alpha->id,
+            'code' => 'ACT-B1',
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        Livewire::test(ListCourses::class)
+            ->callAction(
+                TestAction::make('moveToBranch')->table($course),
+                data: ['branch_id' => $this->beta->id, 'include_batches' => true],
+            );
+
+        $this->assertSame($this->beta->id, $course->fresh()->branch_id);
+        $this->assertSame($this->beta->id, $batch->fresh()->branch_id);
+    }
+
+    public function test_a_course_moves_together_with_its_batches(): void
+    {
+        $course = Course::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'code' => 'MOV-2',
+            'slug' => 'mov-2',
+        ]);
+
+        $first = Batch::factory()->create([
+            'course_id' => $course->id,
+            'branch_id' => $this->alpha->id,
+            'code' => 'MOV-B1',
+        ]);
+
+        $second = Batch::factory()->create([
+            'course_id' => $course->id,
+            'branch_id' => $this->alpha->id,
+            'code' => 'MOV-B2',
+        ]);
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        app(BranchMoveService::class)->move($course, $this->beta, includeBatches: true);
+
+        $this->assertSame($this->beta->id, $course->fresh()->branch_id);
+        $this->assertSame($this->beta->id, $first->fresh()->branch_id);
+        $this->assertSame($this->beta->id, $second->fresh()->branch_id);
+
+        $batchLog = AuditLog::query()
+            ->where('entity_type', $first->getMorphClass())
+            ->where('entity_id', (string) $first->getKey())
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->assertSame($this->beta->id, $batchLog->after['branch_id'] ?? null);
+    }
+
+    public function test_a_course_cannot_move_with_batches_that_have_enrolments(): void
+    {
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+        $batch = Batch::factory()->create(['course_id' => $course->id, 'branch_id' => $this->alpha->id]);
+        Enrollment::factory()->create(['batch_id' => $batch->id]);
+
+        $this->actingAs($this->superAdmin);
+
+        try {
+            app(BranchMoveService::class)->move($course, $this->beta, includeBatches: true);
+            $this->fail('A course with enrolled batches must not move.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('branch_id', $exception->errors());
+        }
+
+        $this->assertSame($this->alpha->id, $course->fresh()->branch_id);
+        $this->assertSame($this->alpha->id, $batch->fresh()->branch_id, 'The move must be atomic.');
+    }
+
+    public function test_a_course_move_with_batches_is_refused_when_a_batch_code_collides(): void
+    {
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+        $batch = Batch::factory()->create([
+            'course_id' => $course->id,
+            'branch_id' => $this->alpha->id,
+            'code' => 'COLLIDE-1',
+        ]);
+
+        Batch::factory()->create([
+            'branch_id' => $this->beta->id,
+            'code' => 'COLLIDE-1',
+        ]);
+
+        $this->actingAs($this->superAdmin);
+
+        $this->expectException(ValidationException::class);
+
+        app(BranchMoveService::class)->move($course, $this->beta, includeBatches: true);
     }
 
     public function test_a_course_with_batches_cannot_be_moved(): void

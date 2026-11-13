@@ -351,3 +351,22 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 - The image reference is **pinned by digest** — `ghcr.io/coollabsio/minio:latest@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9` — rather than floated on `:latest`. On an unmaintained repository the tag can be deleted or repointed; a digest is the only reference that cannot change underneath us. The pinned value is the multi-arch **manifest list**, so amd64 CI runners and Apple Silicon machines both resolve it. Bumping it is a deliberate commit, reviewed like any other dependency change.
 - GitHub Actions exercises `/health` against real Postgres, Redis and MinIO service containers (the `integration` job), so this configuration is proven on every pull request instead of only by whoever runs Compose locally.
 - Revisit this ADR once a supported local S3 server is chosen. Production is unaffected either way.
+
+---
+
+## ADR-018: Branch moves are explicit, super-admin only, and carry a course's batches
+
+**Status:** Accepted (2026-11-13)
+
+**Context:** A record's branch decides who can see it. Making `branch_id` editable would let any branch-scoped edit move students, courses and staff across campuses, and picking a branch from a hidden field is not a permission check. But moves are real operations: a campus closes, a course is taken over by another branch, or a record was filed in the wrong branch.
+
+**Decision:** Branch changes happen only through an explicit "Move to another branch" table action on courses, batches and students, enforced in `BranchMoveService` for super administrators only. The edit forms keep the branch fixed. A course may be moved together with its batches, but only while none of those batches has enrolments. A batch or student with enrolments cannot move at all, and a move is refused when the target branch already uses the course code/slug, batch code or student number. Every move is audited through the model observers with a before/after `branch_id`.
+
+**Alternatives:** Leave `branch_id` editable for super admins (rejected: it turns a rare, consequential operation into an unnoticed form save with no dependant checks); refuse all course moves until batches are closed (rejected as the only behaviour: it forces staff to delete or fake historical batches, which corrupts the record more than a supervised move); move enrolled batches and their students silently (rejected: an enrolment ties a student to a campus and to fee history, so it needs its own decision).
+
+**Reason:** Keeps the branch a server-enforced boundary with one deliberate, auditable way through it, and makes the batch relationship explicit instead of pretending it can be ignored.
+
+**Consequences:**
+- Moving an enrolled cohort means withdrawing/creating enrolments first, which is a future feature rather than a hidden side effect of this action.
+- Users cannot be moved yet; staff moves also re-scope sessions and audit history and deserve their own slice.
+- The action moves each batch with its own `update()`, so the audit trail has one entry per affected record inside a single transaction.
