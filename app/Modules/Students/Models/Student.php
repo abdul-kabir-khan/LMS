@@ -7,6 +7,7 @@ namespace App\Modules\Students\Models;
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Platform\Concerns\BelongsToBranch;
 use App\Modules\Platform\Services\SequenceAllocator;
+use App\Modules\Platform\Services\Settings;
 use App\Modules\Students\Enums\StudentStatus;
 use Database\Factories\StudentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -125,10 +126,11 @@ class Student extends Model
         $year = (int) now()->format('Y');
         $sequence = app(SequenceAllocator::class)->next("student_no:{$branchId}:{$year}");
 
-        // Format lives in config/institute.php so a branch rollout can change the
-        // prefix or padding without a code change.
-        $prefix = (string) config('institute.student_number_prefix', 'INS');
-        $padding = (int) config('institute.student_number_padding', 5);
+        // Format comes from settings (falling back to config/institute.php), so a
+        // branch rollout can change the prefix or padding without a deploy.
+        $settings = app(Settings::class);
+        $prefix = $settings->studentNumberPrefix();
+        $padding = $settings->studentNumberPadding();
 
         return sprintf('%s-%d-%s', $prefix, $year, str_pad((string) $sequence, $padding, '0', STR_PAD_LEFT));
     }

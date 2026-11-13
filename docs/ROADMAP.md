@@ -45,7 +45,7 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 ## Phase 2 — Academic Catalog and Students (2.5 weeks)
 
 - [x] Branches (shipped in Phase 1), programs, courses (with publish state), fee structures (structure only, versioned and append-only)
-- [ ] Settings service (carried from Phase 1): currency, fee grace days, numbering prefixes, cached and branch-overridable
+- [x] Settings service (carried from Phase 1): currency, fee grace days, numbering prefixes, cached and branch-overridable (branch → institute default → shipped config; admin UI still to come)
 - [x] Catalog seeders with realistic demo data (3 programs, 6 courses, first fee version each); student demo data arrives with student CRUD
 - [x] Batches, timetable session generation and editing (weekly pattern, instructor double-booking rejected, sessions editable)
 - [x] Student CRUD, student ID sequence, status lifecycle (branches own their numbering; transitions are explicit moves)

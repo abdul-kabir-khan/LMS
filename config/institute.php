@@ -34,6 +34,8 @@ return [
     | Academic defaults
     |--------------------------------------------------------------------------
     */
+    'currency' => env('INSTITUTE_CURRENCY', 'PKR'),
+
     'attendance_threshold_percent' => (int) env('INSTITUTE_ATTENDANCE_THRESHOLD', 75),
 
     'fee_grace_days' => (int) env('INSTITUTE_FEE_GRACE_DAYS', 0),

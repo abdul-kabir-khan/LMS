@@ -21,6 +21,7 @@ use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Observers\AuditObserver;
 use App\Modules\Platform\Policies\BranchPolicy;
 use App\Modules\Platform\Policies\UserPolicy;
+use App\Modules\Platform\Services\Settings;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Guardian;
 use App\Modules\Students\Models\Student;
@@ -40,6 +41,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(BranchContext::class);
+        $this->app->singleton(Settings::class);
     }
 
     public function boot(): void
