@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
+use App\Modules\Platform\Http\Middleware\SetBranchContext;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -101,7 +102,15 @@ class AdminPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
             ])
             ->authMiddleware([
+                /*
+                 * Order matters: the context is read from the authenticated user,
+                 * so it must run after Authenticate. The panel does not use the
+                 * `web` middleware group, so without this entry every panel
+                 * request ran unscoped and a branch admin's tables listed other
+                 * branches' records (ROADMAP Phase 2.1).
+                 */
                 Authenticate::class,
+                SetBranchContext::class,
             ]);
     }
 }

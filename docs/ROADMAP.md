@@ -63,7 +63,7 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 
 Small gaps found while using the Phase 2 screens. None block Phase 3, all get more expensive once real data exists.
 
-- [ ] Cross-branch HTTP authorization tests: a branch admin requesting another branch's record receives 403/404, not merely an invisible link (follow-up 2)
+- [x] Cross-branch HTTP authorization tests: a branch admin requesting another branch's record receives 404, not merely an invisible link (follow-up 2) — done 2026-11-13, and they found that the staff panel never set the branch context, so its tables were unscoped
 - [ ] Room and batch-overlap conflict detection when generating or editing sessions — instructor clashes are rejected, room clashes are not (follow-up 3)
 - [ ] Branch-scoped settings UI, or hide the branch-override concept until a second branch exists (follow-up 13)
 
