@@ -14,6 +14,7 @@ use App\Modules\Academics\Models\Program;
 use App\Modules\Platform\Filament\Pages\ManageSettings;
 use App\Modules\Platform\Filament\Resources\Users\Pages\CreateUser;
 use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Models\Setting;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\Settings;
 use App\Modules\Platform\Support\BranchContext;
@@ -163,6 +164,91 @@ final class BranchWriteProtectionTest extends TestCase
 
         $this->assertNotNull($created, 'The user should be created in the admin’s own branch.');
         $this->assertSame($this->alpha->id, $created->branch_id);
+    }
+
+    public function test_a_branch_admin_cannot_grant_the_super_admin_role(): void
+    {
+        $this->actingAs($this->admin);
+
+        $superAdminRoleId = Role::findByName('super_admin')->id;
+
+        // The role is not offered in the select, but a tampered payload can still
+        // post its id, so the field must reject it server-side.
+        Livewire::test(CreateUser::class)
+            ->fillForm([
+                'name' => 'Escalation Attempt',
+                'email' => 'escalation@example.test',
+                'status' => 'active',
+                'password' => 'staff-password-123',
+                'roles' => [$superAdminRoleId],
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['roles']);
+
+        $this->assertDatabaseMissing('users', ['email' => 'escalation@example.test']);
+    }
+
+    public function test_a_super_admin_may_grant_the_super_admin_role(): void
+    {
+        $superAdmin = $this->userWithRole('super_admin', $this->alpha);
+
+        $this->actingAs($superAdmin);
+        app(BranchContext::class)->set(null);
+
+        $superAdminRoleId = Role::findByName('super_admin')->id;
+
+        Livewire::test(CreateUser::class)
+            ->fillForm([
+                'name' => 'Second Root',
+                'email' => 'root.second@example.test',
+                'status' => 'active',
+                'password' => 'root-password-123',
+                'branch_id' => $this->alpha->id,
+                'roles' => [$superAdminRoleId],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $created = User::query()->where('email', 'root.second@example.test')->firstOrFail();
+
+        $this->assertTrue($created->hasRole('super_admin'));
+    }
+
+    public function test_a_settings_save_does_not_pin_the_values_it_inherits(): void
+    {
+        $this->actingAs($this->admin);
+
+        // Every field starts at its effective value; only the threshold is edited.
+        Livewire::test(ManageSettings::class)
+            ->fillForm([
+                'currency' => (string) config('institute.currency'),
+                'fee_grace_days' => (int) config('institute.fee_grace_days'),
+                'student_number_prefix' => (string) config('institute.student_number_prefix'),
+                'student_number_padding' => (int) config('institute.student_number_padding'),
+                'attendance_threshold_percent' => 88,
+            ])
+            ->call('save');
+
+        $this->assertSame(
+            1,
+            Setting::query()->where('branch_id', $this->alpha->id)->count(),
+            'Only the edited key may become a branch override.',
+        );
+
+        $this->assertDatabaseHas('settings', [
+            'key' => 'attendance_threshold_percent',
+            'branch_id' => $this->alpha->id,
+        ]);
+
+        // The untouched values stay inherited, so a later institute change reaches
+        // this branch instead of being shadowed by an accidental override.
+        $settings = app(Settings::class);
+
+        app(BranchContext::class)->set(null);
+        $settings->set('currency', 'USD');
+        app(BranchContext::class)->set($this->alpha->id);
+
+        $this->assertSame('USD', $settings->currency());
     }
 
     public function test_a_branch_admin_saves_settings_to_their_own_branch_only(): void

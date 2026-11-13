@@ -45,6 +45,8 @@ return [
         'status_inactive' => 'Inactive',
         'roles' => 'Roles',
         'roles_hint' => 'Roles determine what this account can do.',
+        'role_not_allowed' => 'Only a super administrator can grant that role.',
+        'role_missing' => 'One of the selected roles no longer exists.',
         'password' => 'Password',
         'password_hint' => 'Minimum 10 characters. Leave blank to keep the current password.',
         'locale' => 'Language',

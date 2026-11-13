@@ -59,15 +59,25 @@ class ManageSettings extends Page
 
     public function mount(): void
     {
-        $settings = app(Settings::class);
+        $this->form->fill($this->effectiveValues(app(Settings::class)));
+    }
 
-        $this->form->fill([
+    /**
+     * The values this actor currently sees: branch overrides laid over the
+     * institute defaults. The form starts from these, so a save must compare
+     * against them or every inherited value would become a pinned override.
+     *
+     * @return array<string, int|string>
+     */
+    private function effectiveValues(Settings $settings): array
+    {
+        return [
             'currency' => $settings->currency(),
             'fee_grace_days' => $settings->feeGraceDays(),
             'student_number_prefix' => $settings->studentNumberPrefix(),
             'student_number_padding' => $settings->studentNumberPadding(),
             'attendance_threshold_percent' => $settings->attendanceThresholdPercent(),
-        ]);
+        ];
     }
 
     public function form(Schema $schema): Schema
@@ -144,12 +154,23 @@ class ManageSettings extends Page
         /** @var list<string> $integerKeys */
         $integerKeys = ['fee_grace_days', 'student_number_padding', 'attendance_threshold_percent'];
 
+        // Only write what actually changed. Writing the whole form would turn every
+        // inherited value into a branch override, so a later institute-wide change
+        // would silently stop reaching this branch.
+        $effective = $this->effectiveValues($settings);
+
         foreach ($data as $key => $value) {
             if ($value === null || $value === '') {
                 continue;
             }
 
-            $settings->set($key, in_array($key, $integerKeys, true) ? (int) $value : (string) $value, $branchId);
+            $normalized = in_array($key, $integerKeys, true) ? (int) $value : (string) $value;
+
+            if (array_key_exists($key, $effective) && $normalized === $effective[$key]) {
+                continue;
+            }
+
+            $settings->set($key, $normalized, $branchId);
         }
 
         Notification::make()

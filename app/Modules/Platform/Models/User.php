@@ -32,6 +32,15 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     /** @use HasFactory<UserFactory> */
     use BelongsToBranch, HasFactory, HasRoles, InteractsWithAppAuthentication, InteractsWithAppAuthenticationRecovery, Notifiable;
 
+    /**
+     * Roles that act on the whole institute rather than one branch. Only a super
+     * administrator may grant them, otherwise a branch admin could escalate.
+     */
+    public const INSTITUTE_LEVEL_ROLES = [
+        'super_admin',
+        'institute_owner',
+    ];
+
     /** Roles that may enter the administration panel. */
     public const STAFF_ROLES = [
         'super_admin',

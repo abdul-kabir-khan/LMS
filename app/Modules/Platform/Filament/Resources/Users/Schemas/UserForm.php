@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Platform\Filament\Resources\Users\Schemas;
 
+use App\Modules\Platform\Models\User;
+use App\Modules\Platform\Rules\AssignableRoles;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
@@ -13,6 +15,12 @@ class UserForm
 {
     public static function configure(Schema $schema): Schema
     {
+        // Institute-level roles are only grantable by a super administrator. The
+        // options are filtered *and* the ids are validated server-side, so a
+        // tampered payload cannot attach a role the select never offered.
+        $isSuperAdmin = (bool) Auth::user()?->isSuperAdmin();
+        $forbiddenRoles = $isSuperAdmin ? [] : User::INSTITUTE_LEVEL_ROLES;
+
         return $schema
             ->components([
                 TextInput::make('name')
@@ -54,12 +62,20 @@ class UserForm
 
                 Select::make('roles')
                     ->label(__('platform.user.roles'))
-                    ->relationship('roles', 'name')
+                    ->relationship(
+                        'roles',
+                        'name',
+                        modifyQueryUsing: fn ($query) => $query->when(
+                            $forbiddenRoles !== [],
+                            fn ($query) => $query->whereNotIn('name', $forbiddenRoles),
+                        ),
+                    )
                     ->multiple()
                     ->preload()
                     ->searchable()
                     ->required()
                     ->visible(fn (): bool => (bool) Auth::user()?->can('platform.role.manage'))
+                    ->rules($forbiddenRoles === [] ? [] : [new AssignableRoles($forbiddenRoles)])
                     ->helperText(__('platform.user.roles_hint')),
 
                 TextInput::make('password')
