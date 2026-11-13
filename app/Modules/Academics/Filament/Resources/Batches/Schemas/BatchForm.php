@@ -27,6 +27,12 @@ class BatchForm
         // same code may be used by another campus.
         $branchId = app(BranchContext::class)->id() ?? auth()->user()?->getAttribute('branch_id');
 
+        // Only a super administrator picks the branch; everyone else's target is
+        // their own, even if the payload carries a different branch_id.
+        $targetBranch = fn (Get $get): ?int => (bool) auth()->user()?->isSuperAdmin()
+            ? ($get('branch_id') !== null ? (int) $get('branch_id') : null)
+            : app(BranchContext::class)->id();
+
         return $schema
             ->components([
                 Section::make(__('academics.batch.label'))
@@ -52,8 +58,8 @@ class BatchForm
                                 'name',
                                 // Only the target branch's catalog can be scheduled.
                                 modifyQueryUsing: fn (Builder $query, Get $get) => $query->when(
-                                    $get('branch_id') ?? app(BranchContext::class)->id(),
-                                    fn (Builder $query, int|string $branchId) => $query->where('branch_id', (int) $branchId),
+                                    $targetBranch($get),
+                                    fn (Builder $query, int $branchId) => $query->where('branch_id', $branchId),
                                 ),
                             )
                             ->searchable()
@@ -61,11 +67,7 @@ class BatchForm
                             ->required()
                             // The options are filtered, but a tampered payload can
                             // post any id; the rule rejects a course outside the branch.
-                            ->rules(fn (Get $get): array => [CourseInBranch::forBranch(
-                                $get('branch_id') !== null
-                                    ? (int) $get('branch_id')
-                                    : app(BranchContext::class)->id(),
-                            )]),
+                            ->rules(fn (Get $get): array => [CourseInBranch::forBranch($targetBranch($get))]),
 
                         TextInput::make('code')
                             ->label(__('academics.batch.code'))

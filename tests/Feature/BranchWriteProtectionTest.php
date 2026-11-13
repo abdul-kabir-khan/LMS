@@ -7,18 +7,22 @@ namespace Tests\Feature;
 use App\Modules\Academics\Enums\BatchStatus;
 use App\Modules\Academics\Enums\CourseMode;
 use App\Modules\Academics\Filament\Resources\Batches\Pages\CreateBatch;
+use App\Modules\Academics\Filament\Resources\Batches\Pages\EditBatch;
 use App\Modules\Academics\Filament\Resources\Courses\Pages\CreateCourse;
+use App\Modules\Academics\Filament\Resources\Courses\Pages\EditCourse;
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Program;
 use App\Modules\Platform\Filament\Pages\ManageSettings;
 use App\Modules\Platform\Filament\Resources\Users\Pages\CreateUser;
+use App\Modules\Platform\Filament\Resources\Users\Pages\EditUser;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\Setting;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\Settings;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Filament\Resources\Students\Pages\CreateStudent;
+use App\Modules\Students\Filament\Resources\Students\Pages\EditStudent;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Facades\Filament;
@@ -166,6 +170,112 @@ final class BranchWriteProtectionTest extends TestCase
 
         $this->assertNotNull($created, 'The user should be created in the admin’s own branch.');
         $this->assertSame($this->alpha->id, $created->branch_id);
+    }
+
+    public function test_the_edit_pages_force_the_context_branch_on_save(): void
+    {
+        // Livewire drops state for fields the actor cannot see, so a hidden
+        // branch_id never reaches the model today. This asserts the page hook
+        // itself, which is what protects the record if the field becomes visible
+        // or a custom save path is added.
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+        $batch = Batch::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'course_id' => Course::factory()->create(['branch_id' => $this->alpha->id])->id,
+        ]);
+        $student = Student::factory()->create(['branch_id' => $this->alpha->id]);
+        $colleague = $this->userWithRole('support', $this->alpha);
+
+        $this->actingAs($this->admin);
+
+        $pages = [
+            [EditCourse::class, $course],
+            [EditBatch::class, $batch],
+            [EditStudent::class, $student],
+            [EditUser::class, $colleague],
+        ];
+
+        foreach ($pages as [$pageClass, $record]) {
+            $page = Livewire::test($pageClass, ['record' => $record->getRouteKey()])->instance();
+
+            $method = new \ReflectionMethod($page, 'mutateFormDataBeforeSave');
+            $data = $method->invoke($page, ['branch_id' => $this->beta->id, 'code' => 'TAMPER']);
+
+            $this->assertIsArray($data);
+            $this->assertSame(
+                $this->alpha->id,
+                $data['branch_id'],
+                $pageClass.' must replace a submitted branch_id with the context branch.',
+            );
+        }
+    }
+
+    public function test_a_tampered_edit_cannot_move_a_course_to_another_branch(): void
+    {
+        $course = Course::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'code' => 'ALPHA-E1',
+        ]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(EditCourse::class, ['record' => $course->getRouteKey()])
+            ->set('data.branch_id', $this->beta->id)
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame($this->alpha->id, $course->fresh()->branch_id);
+    }
+
+    public function test_a_tampered_edit_cannot_move_a_batch_to_another_branch(): void
+    {
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+
+        $batch = Batch::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'course_id' => $course->id,
+            'code' => 'ALPHA-EB1',
+        ]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(EditBatch::class, ['record' => $batch->getRouteKey()])
+            ->set('data.branch_id', $this->beta->id)
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame($this->alpha->id, $batch->fresh()->branch_id);
+    }
+
+    public function test_a_tampered_edit_cannot_move_a_student_to_another_branch(): void
+    {
+        $student = Student::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'last_name' => 'Stayer',
+        ]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(EditStudent::class, ['record' => $student->getRouteKey()])
+            ->set('data.branch_id', $this->beta->id)
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame($this->alpha->id, $student->fresh()->branch_id);
+    }
+
+    public function test_a_tampered_edit_cannot_move_a_user_to_another_branch(): void
+    {
+        $colleague = $this->userWithRole('support', $this->alpha);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(EditUser::class, ['record' => $colleague->getRouteKey()])
+            ->set('data.branch_id', $this->beta->id)
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame($this->alpha->id, $colleague->fresh()->branch_id);
     }
 
     public function test_a_branch_admin_cannot_grant_the_super_admin_role(): void
