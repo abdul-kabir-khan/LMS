@@ -352,6 +352,39 @@ final class BranchMoveTest extends TestCase
         app(BranchMoveService::class)->move($moving, $this->beta);
     }
 
+    public function test_a_unique_index_collision_surfaces_as_a_validation_error(): void
+    {
+        $course = Course::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'code' => 'DUP-1',
+            'slug' => 'dup-1',
+        ]);
+
+        // Soft-deleted rows still occupy the unique index, but the guard query
+        // cannot see them, so the move reaches the database and must be mapped.
+        $trashed = Course::factory()->create([
+            'branch_id' => $this->beta->id,
+            'code' => 'DUP-1',
+            'slug' => 'dup-1-trashed',
+        ]);
+
+        $trashed->delete();
+
+        $this->actingAs($this->superAdmin);
+
+        try {
+            app(BranchMoveService::class)->move($course, $this->beta);
+            $this->fail('The move should have collided with the trashed course.');
+        } catch (ValidationException $exception) {
+            $errors = $exception->errors();
+
+            $this->assertArrayHasKey('branch_id', $errors);
+            $this->assertStringContainsString('DUP-1', (string) ($errors['branch_id'][0] ?? ''));
+        }
+
+        $this->assertSame($this->alpha->id, $course->fresh()->branch_id);
+    }
+
     public function test_a_branch_admin_cannot_move_a_record(): void
     {
         $course = Course::factory()->create(['branch_id' => $this->alpha->id]);

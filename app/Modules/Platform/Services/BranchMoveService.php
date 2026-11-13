@@ -12,6 +12,7 @@ use App\Modules\Platform\Models\User;
 use App\Modules\Students\Models\Student;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -70,19 +71,42 @@ final class BranchMoveService
          * with the FOR UPDATE held here, so a concurrent insert waits or fails
          * instead of slipping past the count.
          */
-        DB::transaction(function () use ($record, $targetBranchId, $includeBatches): void {
-            $locked = $this->lock($record);
+        try {
+            DB::transaction(function () use ($record, $targetBranchId, $includeBatches): void {
+                $locked = $this->lock($record);
 
-            $batches = $locked instanceof Course ? $this->lockBatchesFor($locked) : new Collection;
+                $batches = $locked instanceof Course ? $this->lockBatchesFor($locked) : new Collection;
 
-            $this->guard($locked, $batches, $targetBranchId, $includeBatches);
+                $this->guard($locked, $batches, $targetBranchId, $includeBatches);
 
-            foreach ($batches as $batch) {
-                $batch->update(['branch_id' => $targetBranchId]);
-            }
+                foreach ($batches as $batch) {
+                    $batch->update(['branch_id' => $targetBranchId]);
+                }
 
-            $locked->update(['branch_id' => $targetBranchId]);
-        });
+                $locked->update(['branch_id' => $targetBranchId]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            // A row created after the guard (a concurrent insert, or a trashed
+            // record whose identifier the guard cannot see) still holds the unique
+            // index. The caller gets the same message as a detected collision
+            // instead of a 500.
+            throw ValidationException::withMessages([
+                'branch_id' => __('platform.branch.identifier_taken', [
+                    'identifier' => $this->identifierOf($record),
+                ]),
+            ]);
+        }
+    }
+
+    private function identifierOf(Model $record): string
+    {
+        $attribute = match (true) {
+            $record instanceof Course, $record instanceof Batch => 'code',
+            $record instanceof Student => 'student_no',
+            default => null,
+        };
+
+        return $attribute === null ? '' : (string) $record->getAttribute($attribute);
     }
 
     private function lock(Model $record): Model
