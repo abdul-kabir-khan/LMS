@@ -7,6 +7,7 @@ namespace App\Modules\Academics\Filament\Resources\Batches;
 use App\Modules\Academics\Filament\Resources\Batches\Pages\CreateBatch;
 use App\Modules\Academics\Filament\Resources\Batches\Pages\EditBatch;
 use App\Modules\Academics\Filament\Resources\Batches\Pages\ListBatches;
+use App\Modules\Academics\Filament\Resources\Batches\RelationManagers\EnrollmentsRelationManager;
 use App\Modules\Academics\Filament\Resources\Batches\RelationManagers\TimetableSessionsRelationManager;
 use App\Modules\Academics\Filament\Resources\Batches\Schemas\BatchForm;
 use App\Modules\Academics\Filament\Resources\Batches\Tables\BatchesTable;
@@ -57,6 +58,7 @@ class BatchResource extends Resource
     {
         return [
             TimetableSessionsRelationManager::class,
+            EnrollmentsRelationManager::class,
         ];
     }
 

@@ -6,6 +6,7 @@ namespace App\Modules\Academics\Models;
 
 use App\Modules\Academics\Enums\BatchStatus;
 use App\Modules\Academics\Enums\CourseMode;
+use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Platform\Concerns\BelongsToBranch;
 use App\Modules\Platform\Models\User;
 use Database\Factories\BatchFactory;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * One scheduled run of a course at a branch.
@@ -64,6 +66,35 @@ class Batch extends Model
         ];
     }
 
+    /**
+     * Turn a duplicate batch code into a field-level validation error instead of
+     * a database error. The unique index remains the final guard; this makes the
+     * failure readable for every caller, not just the panel form.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Batch $batch): void {
+            if (blank($batch->code) || $batch->branch_id === null) {
+                return;
+            }
+
+            $duplicate = self::withoutBranchScope(
+                // @allow-cross-branch: the duplicate check is scoped to the batch's own branch
+                fn (): bool => self::query()
+                    ->where('branch_id', $batch->branch_id)
+                    ->whereKeyNot($batch->getKey() ?? 0)
+                    ->where('code', $batch->code)
+                    ->exists(),
+            );
+
+            if ($duplicate) {
+                throw ValidationException::withMessages([
+                    'code' => __('academics.batch.code_taken'),
+                ]);
+            }
+        });
+    }
+
     /** @return BelongsTo<Course, $this> */
     public function course(): BelongsTo
     {
@@ -82,10 +113,36 @@ class Batch extends Model
         return $this->hasMany(TimetableSession::class)->orderBy('sequence');
     }
 
-    /** Seats left, never below zero. */
-    public function remainingSeats(): int
+    /** @return HasMany<Enrollment, $this> */
+    public function enrollments(): HasMany
     {
-        return max(0, $this->capacity);
+        return $this->hasMany(Enrollment::class);
+    }
+
+    /** @return HasMany<Enrollment, $this> */
+    public function activeEnrollments(): HasMany
+    {
+        return $this->enrollments()->where('status', EnrollmentStatus::Active->value);
+    }
+
+    /**
+     * Seats left, never below zero. A capacity of zero means "no limit", which
+     * is how a batch is created before its room is known.
+     */
+    public function remainingSeats(): ?int
+    {
+        if ($this->capacity === 0) {
+            return null;
+        }
+
+        return max(0, $this->capacity - $this->activeEnrollments()->count());
+    }
+
+    public function hasSeats(): bool
+    {
+        $remaining = $this->remainingSeats();
+
+        return $remaining === null || $remaining > 0;
     }
 
     public static function newFactory(): BatchFactory

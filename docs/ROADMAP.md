@@ -48,11 +48,12 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 - [ ] Settings service (carried from Phase 1): currency, fee grace days, numbering prefixes, cached and branch-overridable
 - [x] Catalog seeders with realistic demo data (3 programs, 6 courses, first fee version each); student demo data arrives with student CRUD
 - [x] Batches, timetable session generation and editing (weekly pattern, instructor double-booking rejected, sessions editable)
-- [ ] Student CRUD, student ID sequence, status lifecycle
+- [x] Student CRUD, student ID sequence, status lifecycle (branches own their numbering; transitions are explicit moves)
 - [ ] Guardians and student-guardian links
 - [ ] Document upload with type/expiry and signed download
-- [ ] Student search and list views with branch scoping
-- [ ] Seeders with realistic demo data for students
+- [x] Student search and list views with branch scoping
+- [x] Enrollment into a batch with eligibility checks (seat, branch, student status, duplicate guard) — pulled forward from Phase 3
+- [x] Seeders with realistic demo data for students (12 students enrolled across the seeded batches)
 
 **Exit criteria:** staff can create a course, a batch with sessions, add a student with documents, and find that student by name/phone/ID. Cross-branch access tests pass.
 

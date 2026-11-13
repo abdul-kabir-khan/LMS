@@ -48,6 +48,7 @@ class RolesAndPermissionsSeeder extends Seeder
         // Academics
         'academics.course.manage',
         'academics.batch.manage',
+        'academics.enrollment.manage',
         'academics.session.manage',
         'academics.attendance.view',
         'academics.attendance.mark',

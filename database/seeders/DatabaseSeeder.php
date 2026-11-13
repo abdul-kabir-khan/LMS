@@ -15,6 +15,7 @@ class DatabaseSeeder extends Seeder
             SuperAdminSeeder::class,
             CatalogSeeder::class,
             BatchSeeder::class,
+            StudentSeeder::class,
         ]);
     }
 }

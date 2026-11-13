@@ -12,7 +12,6 @@ use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -141,14 +140,31 @@ final class BatchTest extends TestCase
         $this->assertSame([$own->id], Batch::query()->pluck('id')->all());
     }
 
-    public function test_a_batch_code_is_unique_per_branch(): void
+    public function test_a_duplicate_batch_code_is_a_validation_error_not_a_database_error(): void
     {
         $branch = Branch::factory()->create();
 
         Batch::factory()->create(['branch_id' => $branch->id, 'code' => 'DIT-101-01']);
 
-        $this->expectException(QueryException::class);
+        try {
+            Batch::factory()->create(['branch_id' => $branch->id, 'code' => 'DIT-101-01']);
+            $this->fail('A duplicate batch code must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('code', $exception->errors());
+        }
+    }
 
-        Batch::factory()->create(['branch_id' => $branch->id, 'code' => 'DIT-101-01']);
+    public function test_the_same_batch_code_may_exist_in_another_branch(): void
+    {
+        $alpha = Branch::factory()->create();
+        $beta = Branch::factory()->create();
+
+        Batch::factory()->create(['branch_id' => $alpha->id, 'code' => 'DIT-101-01']);
+        Batch::factory()->create(['branch_id' => $beta->id, 'code' => 'DIT-101-01']);
+
+        $this->assertSame(
+            2,
+            Batch::withoutBranchScope(fn (): int => Batch::query()->where('code', 'DIT-101-01')->count()),
+        );
     }
 }

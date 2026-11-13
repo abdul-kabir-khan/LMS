@@ -13,11 +13,16 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Unique;
 
 class BatchForm
 {
     public static function configure(Schema $schema): Schema
     {
+        // A batch code is unique per branch, so the rule is scoped to it — the
+        // same code may be used by another campus.
+        $branchId = app(BranchContext::class)->id() ?? auth()->user()?->getAttribute('branch_id');
+
         return $schema
             ->components([
                 Section::make(__('academics.batch.label'))
@@ -44,7 +49,16 @@ class BatchForm
                             ->maxLength(30)
                             ->dehydrateStateUsing(fn (?string $state): ?string => $state === null
                                 ? null
-                                : Str::upper(trim($state))),
+                                : Str::upper(trim($state)))
+                            ->unique(
+                                ignoreRecord: true,
+                                modifyRuleUsing: fn (Unique $rule) => $rule->when(
+                                    $branchId !== null,
+                                    fn (Unique $rule) => $rule->where('branch_id', $branchId),
+                                ),
+                            )
+                            ->validationMessages(['unique' => __('academics.batch.code_taken')])
+                            ->helperText(__('academics.batch.code_hint')),
 
                         DatePicker::make('start_date')
                             ->label(__('academics.batch.start_date'))

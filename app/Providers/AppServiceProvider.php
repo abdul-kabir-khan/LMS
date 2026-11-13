@@ -6,11 +6,13 @@ namespace App\Providers;
 
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
+use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Models\FeeStructure;
 use App\Modules\Academics\Models\Program;
 use App\Modules\Academics\Models\TimetableSession;
 use App\Modules\Academics\Policies\BatchPolicy;
 use App\Modules\Academics\Policies\CoursePolicy;
+use App\Modules\Academics\Policies\EnrollmentPolicy;
 use App\Modules\Academics\Policies\FeeStructurePolicy;
 use App\Modules\Academics\Policies\ProgramPolicy;
 use App\Modules\Academics\Policies\TimetableSessionPolicy;
@@ -20,6 +22,8 @@ use App\Modules\Platform\Observers\AuditObserver;
 use App\Modules\Platform\Policies\BranchPolicy;
 use App\Modules\Platform\Policies\UserPolicy;
 use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Models\Student;
+use App\Modules\Students\Policies\StudentPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -59,6 +63,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(FeeStructure::class, FeeStructurePolicy::class);
         Gate::policy(Batch::class, BatchPolicy::class);
         Gate::policy(TimetableSession::class, TimetableSessionPolicy::class);
+        Gate::policy(Enrollment::class, EnrollmentPolicy::class);
+        Gate::policy(Student::class, StudentPolicy::class);
 
         // Super administrators bypass ability checks; their actions are audited.
         Gate::before(function (User $user): ?bool {
@@ -79,6 +85,10 @@ class AppServiceProvider extends ServiceProvider
         FeeStructure::observe($observer);
         Batch::observe($observer);
         TimetableSession::observe($observer);
+
+        // Roster and student changes decide eligibility for certificates and fees.
+        Enrollment::observe($observer);
+        Student::observe($observer);
     }
 
     /**
