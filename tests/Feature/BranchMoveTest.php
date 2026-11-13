@@ -89,6 +89,32 @@ final class BranchMoveTest extends TestCase
         $this->assertSame($this->beta->id, $log->after['branch_id'] ?? null);
     }
 
+    public function test_a_move_from_a_stale_record_is_refused_once_the_lock_shows_the_target_branch(): void
+    {
+        $batch = Batch::factory()->create([
+            'course_id' => Course::factory()->create(['branch_id' => $this->alpha->id])->id,
+            'branch_id' => $this->alpha->id,
+        ]);
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        // A concurrent move lands first; $batch stays the caller's stale copy.
+        app(BranchMoveService::class)->move($batch, $this->beta);
+
+        try {
+            app(BranchMoveService::class)->move($batch, $this->beta);
+            $this->fail('A move based on a stale copy should be refused.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                __('platform.branch.same_branch'),
+                $exception->errors()['branch_id'][0] ?? null,
+            );
+        }
+
+        $this->assertSame($this->beta->id, $batch->fresh()->branch_id);
+    }
+
     public function test_the_move_action_is_wired_up_for_super_admins_and_hidden_from_branch_admins(): void
     {
         $course = Course::factory()->create(['branch_id' => $this->alpha->id]);

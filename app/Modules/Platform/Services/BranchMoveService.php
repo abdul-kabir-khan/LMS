@@ -76,6 +76,16 @@ final class BranchMoveService
             DB::transaction(function () use ($record, $targetBranchId, $includeBatches): void {
                 $locked = $this->lock($record);
 
+                // The check above ran against the caller's copy. A concurrent move
+                // may already have landed the record on the target, and this is the
+                // authoritative reading: refuse it rather than quietly re-applying
+                // a move that is a no-op by now.
+                if ((int) $locked->getAttribute('branch_id') === $targetBranchId) {
+                    throw ValidationException::withMessages([
+                        'branch_id' => __('platform.branch.same_branch'),
+                    ]);
+                }
+
                 $batches = $locked instanceof Course ? $this->lockBatchesFor($locked) : new Collection;
 
                 $this->guard($locked, $batches, $targetBranchId, $includeBatches);

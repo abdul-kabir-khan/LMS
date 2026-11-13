@@ -371,4 +371,5 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 - Users cannot be moved yet; staff moves also re-scope sessions and audit history and deserve their own slice.
 - The action moves each batch with its own `update()`, so the audit trail has one entry per affected record inside a single transaction.
 - A unique-index collision that gets past the guard — a concurrent insert, or a soft-deleted row the guard query cannot see — is caught and re-thrown as the same validation error, so staff never see a 500 for an identifier clash.
+- The same-branch check runs twice: once on the caller's copy for a fast refusal, and again on the locked row, so a move that a concurrent request already made is refused instead of silently re-applied.
 - The dependant checks run inside that transaction after `FOR UPDATE` locks on the record and its batches. An insert into `enrollments` takes a KEY SHARE lock on those rows and therefore waits behind the move, so a cohort cannot acquire its first student between the guard and the write.
