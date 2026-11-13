@@ -160,6 +160,19 @@ return [
         ],
     ],
 
+    'settings' => [
+        'title' => 'Settings',
+        'institute' => 'Institutional settings',
+        'institute_help' => 'Applies to every branch unless a branch overrides it.',
+        'currency' => 'Currency',
+        'fee_grace_days' => 'Fee grace (days)',
+        'student_number_prefix' => 'Student number prefix',
+        'student_number_padding' => 'Student number digits',
+        'attendance_threshold_percent' => 'Attendance threshold (%)',
+        'save' => 'Save settings',
+        'saved' => 'Settings saved.',
+    ],
+
     'document' => [
         'label' => 'Document',
         'plural' => 'Documents',
