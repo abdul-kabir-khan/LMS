@@ -163,6 +163,10 @@ class RolesAndPermissionsSeeder extends Seeder
             'academics.attendance.view',
             'finance.invoice.view',
         ],
+
+        // Applicants hold no permissions at all: the public application form is
+        // their only surface, and nothing in it reads another branch's data.
+        'applicant' => [],
     ];
 
     public function run(): void

@@ -3,6 +3,11 @@
 declare(strict_types=1);
 
 use App\Modules\Academics\Http\Controllers\PublicCatalogController;
+use App\Modules\Admissions\Http\Controllers\ApplicantRegistrationController;
+use App\Modules\Admissions\Http\Controllers\ApplicantSessionController;
+use App\Modules\Admissions\Http\Controllers\ApplicantStatusController;
+use App\Modules\Admissions\Http\Controllers\SendEmailVerificationController;
+use App\Modules\Admissions\Http\Controllers\VerifyEmailController;
 use App\Modules\Platform\Http\Controllers\HealthController;
 use App\Modules\Students\Http\Controllers\StudentDocumentDownloadController;
 use Illuminate\Support\Facades\Route;
@@ -12,6 +17,37 @@ Route::get('/', fn () => view('home'))->name('home');
 // Public catalog: published courses only (ROADMAP Phase 3).
 Route::get('/catalog', [PublicCatalogController::class, 'index'])->name('catalog.index');
 Route::get('/catalog/{slug}', [PublicCatalogController::class, 'show'])->name('catalog.show');
+
+// Applicant accounts (ROADMAP Phase 3). An applicant is a user with the
+// `applicant` role, kept separate from the staff panel because it holds no
+// panel permissions and never sees another branch's data.
+Route::middleware('guest')->group(function (): void {
+    Route::get('/apply', [ApplicantRegistrationController::class, 'create'])->name('applicant.register');
+    Route::post('/apply', [ApplicantRegistrationController::class, 'store'])->name('applicant.register.store');
+
+    // Named `login` so the `auth` middleware has somewhere to send guests.
+    Route::get('/apply/login', [ApplicantSessionController::class, 'create'])->name('login');
+    Route::post('/apply/login', [ApplicantSessionController::class, 'store'])
+        ->middleware('throttle:6,1')
+        ->name('applicant.login.store');
+});
+
+Route::middleware('auth')->group(function (): void {
+    Route::post('/apply/logout', [ApplicantSessionController::class, 'destroy'])->name('applicant.logout');
+
+    // SECURITY.md §1: the application form is only reachable once email is verified.
+    Route::get('/apply/status', ApplicantStatusController::class)
+        ->middleware('verified')
+        ->name('applicant.status');
+
+    Route::get('/email/verify', fn () => view('auth.verify-email'))->name('verification.notice');
+    Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)
+        ->middleware(['signed', 'throttle:6,1'])
+        ->name('verification.verify');
+    Route::post('/email/verification-notification', SendEmailVerificationController::class)
+        ->middleware('throttle:6,1')
+        ->name('verification.send');
+});
 
 // Deployment/readiness probe (docs/ARCHITECTURE.md §11).
 Route::get('/health', HealthController::class)->name('health');

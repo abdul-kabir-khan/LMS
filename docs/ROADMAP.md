@@ -73,7 +73,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 
 - [x] Public catalog: published courses on the home page, `/catalog` listing and a course detail page with fee and syllabus (2026-11-13)
 - [ ] Public site: contact and FAQ pages
-- [ ] Applicant registration with email verification
+- [x] Applicant registration with email verification — `/apply`, `/apply/login`, `/apply/status`, signed verification links and resend (2026-11-13)
 - [ ] Application form with document upload and duplicate guard
 - [ ] Application status tracking for applicants
 - [ ] Admissions review queue, decision with reason codes, notifications

@@ -24,6 +24,12 @@
                 </a>
 
                 <nav class="flex items-center gap-2 text-sm" aria-label="{{ __('ui.nav.primary') }}">
+                    <a href="{{ route('catalog.index') }}" class="rounded-md px-3 py-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+                        {{ __('ui.nav.catalog') }}
+                    </a>
+                    <a href="{{ route('applicant.register') }}" class="rounded-md px-3 py-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+                        {{ __('ui.nav.apply') }}
+                    </a>
                     <a href="{{ route('health') }}" class="rounded-md px-3 py-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
                         {{ __('ui.nav.status') }}
                     </a>

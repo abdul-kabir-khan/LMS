@@ -6,6 +6,7 @@ namespace App\Modules\Academics\Http\Controllers;
 
 use App\Modules\Academics\Models\Course;
 use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Support\LaunchBranch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\View\View;
 
@@ -13,15 +14,16 @@ use Illuminate\View\View;
  * The public course catalog (ROADMAP Phase 3).
  *
  * A visitor has no branch context, so the public face is the launch branch from
- * `config('institute.default_branch_code')`, falling back to the oldest active
- * branch. Only published courses are ever exposed: an unpublished course is
- * treated as non-existent, so its detail page 404s rather than leaking a draft.
+ * `LaunchBranch`. Only published courses are ever exposed: an unpublished course
+ * is treated as non-existent, so its detail page 404s rather than leaking a draft.
  */
 final class PublicCatalogController
 {
+    public function __construct(private readonly LaunchBranch $launchBranch) {}
+
     public function index(): View
     {
-        $branch = $this->branch();
+        $branch = $this->launchBranch->current();
 
         return view('catalog.index', [
             'branch' => $branch,
@@ -31,7 +33,7 @@ final class PublicCatalogController
 
     public function show(string $slug): View
     {
-        $branch = $this->branch();
+        $branch = $this->launchBranch->current();
 
         $course = $this->publishedCoursesIn($branch)
             ->where('slug', $slug)
@@ -56,16 +58,5 @@ final class PublicCatalogController
                 ->with('program')
                 ->orderBy('code'),
         );
-    }
-
-    private function branch(): Branch
-    {
-        $code = (string) config('institute.default_branch_code', 'MAIN');
-
-        return Branch::query()
-            ->where('is_active', true)
-            ->where('code', $code)
-            ->first()
-            ?? Branch::query()->where('is_active', true)->orderBy('id')->firstOrFail();
     }
 }
