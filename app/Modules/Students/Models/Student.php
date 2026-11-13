@@ -125,7 +125,12 @@ class Student extends Model
         $year = (int) now()->format('Y');
         $sequence = app(SequenceAllocator::class)->next("student_no:{$branchId}:{$year}");
 
-        return sprintf('STU-%d-%04d', $year, $sequence);
+        // Format lives in config/institute.php so a branch rollout can change the
+        // prefix or padding without a code change.
+        $prefix = (string) config('institute.student_number_prefix', 'INS');
+        $padding = (int) config('institute.student_number_padding', 5);
+
+        return sprintf('%s-%d-%s', $prefix, $year, str_pad((string) $sequence, $padding, '0', STR_PAD_LEFT));
     }
 
     public function fullName(): string
@@ -155,6 +160,12 @@ class Student extends Model
     public function enrollments(): HasMany
     {
         return $this->hasMany(Enrollment::class);
+    }
+
+    /** @return HasMany<StudentDocument, $this> */
+    public function documents(): HasMany
+    {
+        return $this->hasMany(StudentDocument::class);
     }
 
     /**

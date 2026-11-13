@@ -7,6 +7,7 @@ namespace App\Modules\Students\Filament\Resources\Students;
 use App\Modules\Students\Filament\Resources\Students\Pages\CreateStudent;
 use App\Modules\Students\Filament\Resources\Students\Pages\EditStudent;
 use App\Modules\Students\Filament\Resources\Students\Pages\ListStudents;
+use App\Modules\Students\Filament\Resources\Students\RelationManagers\DocumentsRelationManager;
 use App\Modules\Students\Filament\Resources\Students\RelationManagers\GuardiansRelationManager;
 use App\Modules\Students\Filament\Resources\Students\Schemas\StudentForm;
 use App\Modules\Students\Filament\Resources\Students\Tables\StudentsTable;
@@ -57,6 +58,7 @@ class StudentResource extends Resource
     {
         return [
             GuardiansRelationManager::class,
+            DocumentsRelationManager::class,
         ];
     }
 

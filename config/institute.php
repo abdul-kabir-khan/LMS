@@ -52,6 +52,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Student documents
+    |--------------------------------------------------------------------------
+    |
+    | Documents are private objects: no public URL ever points at them, so a
+    | download goes through a signed link that expires. The disk is separate from
+    | the default disk so documents can be moved to their own bucket without
+    | touching the rest of the application.
+    |
+    */
+    'documents_disk' => env('INSTITUTE_DOCUMENTS_DISK', 'local'),
+    'document_link_minutes' => (int) env('INSTITUTE_DOCUMENT_LINK_MINUTES', 10),
+
+    /*
+    |--------------------------------------------------------------------------
     | Locales
     |--------------------------------------------------------------------------
     |

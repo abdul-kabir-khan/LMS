@@ -20,6 +20,11 @@ x-app: &app
   # names come from `.env`; the service hostnames are not negotiable.
   env_file: [.env]
   environment:
+    # The browser reaches the app through nginx, not through the container and not
+    # through the host's `artisan serve` port. Signed document links embed the
+    # origin they were generated with, so this must match the published port or
+    # every download link would point at the wrong host.
+    APP_URL: http://localhost:${APP_PORT:-8080}
     DB_CONNECTION: pgsql
     DB_HOST: postgres
     DB_PORT: '5432'

@@ -50,7 +50,7 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 - [x] Batches, timetable session generation and editing (weekly pattern, instructor double-booking rejected, sessions editable)
 - [x] Student CRUD, student ID sequence, status lifecycle (branches own their numbering; transitions are explicit moves)
 - [x] Guardians and student-guardian links (one primary guardian per student, shared across siblings)
-- [ ] Document upload with type/expiry and signed download
+- [x] Document upload with type/expiry and signed download (private disk, short-lived signed links, delete removes the object)
 - [x] Student search and list views with branch scoping
 - [x] Enrollment into a batch with eligibility checks (seat, branch, student status, duplicate guard) — pulled forward from Phase 3
 - [x] Seeders with realistic demo data for students (12 students enrolled across the seeded batches)

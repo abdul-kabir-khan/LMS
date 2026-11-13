@@ -24,7 +24,9 @@ use App\Modules\Platform\Policies\UserPolicy;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Guardian;
 use App\Modules\Students\Models\Student;
+use App\Modules\Students\Models\StudentDocument;
 use App\Modules\Students\Policies\GuardianPolicy;
+use App\Modules\Students\Policies\StudentDocumentPolicy;
 use App\Modules\Students\Policies\StudentPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -68,6 +70,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Enrollment::class, EnrollmentPolicy::class);
         Gate::policy(Student::class, StudentPolicy::class);
         Gate::policy(Guardian::class, GuardianPolicy::class);
+        Gate::policy(StudentDocument::class, StudentDocumentPolicy::class);
 
         // Super administrators bypass ability checks; their actions are audited.
         Gate::before(function (User $user): ?bool {
@@ -93,6 +96,7 @@ class AppServiceProvider extends ServiceProvider
         Enrollment::observe($observer);
         Student::observe($observer);
         Guardian::observe($observer);
+        StudentDocument::observe($observer);
     }
 
     /**

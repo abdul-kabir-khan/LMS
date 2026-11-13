@@ -38,15 +38,14 @@ final class StudentEnrollmentTest extends TestCase
     {
         $branch = Branch::factory()->create();
         $other = Branch::factory()->create();
-        $year = (int) now()->format('Y');
 
         $first = Student::factory()->create(['branch_id' => $branch->id, 'student_no' => null]);
         $second = Student::factory()->create(['branch_id' => $branch->id, 'student_no' => null]);
         $elsewhere = Student::factory()->create(['branch_id' => $other->id, 'student_no' => null]);
 
-        $this->assertSame(sprintf('STU-%d-0001', $year), $first->student_no);
-        $this->assertSame(sprintf('STU-%d-0002', $year), $second->student_no);
-        $this->assertSame(sprintf('STU-%d-0001', $year), $elsewhere->student_no, 'Each branch has its own sequence.');
+        $this->assertSame($this->studentNo(1), $first->student_no);
+        $this->assertSame($this->studentNo(2), $second->student_no);
+        $this->assertSame($this->studentNo(1), $elsewhere->student_no, 'Each branch has its own sequence.');
     }
 
     public function test_a_duplicate_student_number_is_a_validation_error(): void
@@ -159,6 +158,17 @@ final class StudentEnrollmentTest extends TestCase
         $this->expectException(ValidationException::class);
 
         app(EnrollmentService::class)->enroll($student, $batch);
+    }
+
+    /** The format is configuration, not a constant in the test. */
+    private function studentNo(int $sequence): string
+    {
+        return sprintf(
+            '%s-%d-%s',
+            (string) config('institute.student_number_prefix'),
+            (int) now()->format('Y'),
+            str_pad((string) $sequence, (int) config('institute.student_number_padding'), '0', STR_PAD_LEFT),
+        );
     }
 
     private function batch(Branch $branch, int $capacity = 20): Batch
