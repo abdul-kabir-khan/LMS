@@ -66,6 +66,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Staff two-factor authentication
+    |--------------------------------------------------------------------------
+    |
+    | SECURITY.md requires TOTP for every staff role, so it defaults to on
+    | everywhere except a `local` environment. Local development may set
+    | INSTITUTE_REQUIRE_MFA=false to sign in without an authenticator app; this
+    | must never be disabled in staging or production.
+    |
+    */
+    // Config files load before the container can resolve `app()`, so the
+    // environment is read from APP_ENV directly rather than via app()->environment().
+    'require_mfa' => (bool) env('INSTITUTE_REQUIRE_MFA', env('APP_ENV', 'production') !== 'local'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Locales
     |--------------------------------------------------------------------------
     |

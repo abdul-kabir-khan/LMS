@@ -14,7 +14,7 @@ Security is enforced in layers (see `ARCHITECTURE.md` §8). Frontend hiding is n
 | Session storage | Redis; session ID rotated on login and on privilege change (prevents fixation) |
 | Session lifetime | Idle timeout 120 min for staff, 480 min for students; absolute 12 h |
 | Remember-me | Not offered to staff roles |
-| MFA | **TOTP mandatory for all staff roles** (super admin, branch admin, admissions, accountant, coordinator, support); recoverable via 8 one-time codes shown once at enrolment |
+| MFA | **TOTP mandatory for all staff roles** (super admin, branch admin, admissions, accountant, coordinator, support); recoverable via 8 one-time codes shown once at enrolment. A `local` environment may set `INSTITUTE_REQUIRE_MFA=false` so a developer can sign in without an authenticator; staging and production must keep it `true` |
 | MFA for students | Optional, offered in profile |
 | Login throttling | 5 failed attempts per IP+identity per minute, then exponential lockout up to 30 min; all failures logged with the attempted identifier |
 | Password reset | Single-use token, 30 min expiry, invalidates all sessions on use |

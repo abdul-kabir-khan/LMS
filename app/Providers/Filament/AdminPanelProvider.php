@@ -38,9 +38,13 @@ class AdminPanelProvider extends PanelProvider
                 'primary' => Color::Emerald,
             ])
             /*
-             * TOTP is mandatory for staff (SECURITY.md §1, ADR-012).
-             * Filament forces the setup screen on first login and challenges
-             * every subsequent session. Recovery codes are single-use and hashed.
+             * TOTP is mandatory for staff (SECURITY.md §1, ADR-012). Filament
+             * forces the setup screen on first login and challenges every
+             * subsequent session. Recovery codes are single-use and hashed.
+             *
+             * The provider stays configured when enforcement is off, so an
+             * account that already enrolled keeps being challenged; only the
+             * forced setup is skipped (local development, `institute.require_mfa`).
              */
             ->multiFactorAuthentication(
                 providers: [
@@ -49,7 +53,7 @@ class AdminPanelProvider extends PanelProvider
                         ->recoveryCodeCount(8)
                         ->codeWindow(8),
                 ],
-                isRequired: true,
+                isRequired: (bool) config('institute.require_mfa'),
             )
             ->navigationGroups([
                 'Institute',
