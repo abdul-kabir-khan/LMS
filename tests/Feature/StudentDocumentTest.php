@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\File;
+use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Enums\DocumentType;
 use App\Modules\Students\Models\Student;
 use App\Modules\Students\Models\StudentDocument;
 use App\Modules\Students\Services\StudentDocumentService;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -74,6 +77,55 @@ final class StudentDocumentTest extends TestCase
 
         $response->assertOk();
         $response->assertDownload($document->file->original_name);
+    }
+
+    public function test_a_link_cannot_be_minted_for_another_branchs_document(): void
+    {
+        $beta = Branch::factory()->create();
+        $document = $this->documentFor(Student::factory()->create(['branch_id' => $beta->id]));
+        $alpha = Branch::factory()->create();
+
+        app(BranchContext::class)->set($alpha->id);
+
+        $this->expectException(AuthorizationException::class);
+
+        $this->service()->temporaryDownloadUrl($document);
+    }
+
+    public function test_a_link_is_still_minted_for_the_active_branch_and_for_super_admins(): void
+    {
+        $branch = Branch::factory()->create();
+        $document = $this->documentFor(Student::factory()->create(['branch_id' => $branch->id]));
+
+        app(BranchContext::class)->set($branch->id);
+        $this->assertStringContainsString('signature=', $this->service()->temporaryDownloadUrl($document));
+
+        // A super admin has no branch context and reads across branches.
+        app(BranchContext::class)->set(null);
+        $this->assertStringContainsString('signature=', $this->service()->temporaryDownloadUrl($document));
+    }
+
+    public function test_an_authenticated_staff_member_cannot_use_another_branchs_signed_link(): void
+    {
+        $beta = Branch::factory()->create();
+        $alpha = Branch::factory()->create();
+
+        $document = $this->documentFor(Student::factory()->create(['branch_id' => $beta->id]));
+        $url = $this->service()->temporaryDownloadUrl($document);
+
+        $this->actingAs(User::factory()->create(['branch_id' => $alpha->id]))
+            ->get($url)
+            ->assertNotFound();
+    }
+
+    public function test_an_anonymous_holder_of_the_signed_link_may_download(): void
+    {
+        $branch = Branch::factory()->create();
+        $document = $this->documentFor(Student::factory()->create(['branch_id' => $branch->id]));
+
+        $url = $this->service()->temporaryDownloadUrl($document);
+
+        $this->get($url)->assertOk();
     }
 
     public function test_an_unsigned_link_is_refused(): void
@@ -161,8 +213,13 @@ final class StudentDocumentTest extends TestCase
 
     private function document(): StudentDocument
     {
+        return $this->documentFor(Student::factory()->create());
+    }
+
+    private function documentFor(Student $student): StudentDocument
+    {
         return $this->service()->store(
-            Student::factory()->create(),
+            $student,
             UploadedFile::fake()->create('transcript.pdf', 16, 'application/pdf'),
             DocumentType::Transcript,
         );

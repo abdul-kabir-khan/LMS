@@ -163,7 +163,7 @@ return [
     'settings' => [
         'title' => 'Settings',
         'institute' => 'Institutional settings',
-        'institute_help' => 'Applies to every branch unless a branch overrides it.',
+        'institute_help' => 'Super administrators change the institute default; other staff change their own branch’s values.',
         'currency' => 'Currency',
         'fee_grace_days' => 'Fee grace (days)',
         'student_number_prefix' => 'Student number prefix',
@@ -190,6 +190,7 @@ return [
         'uploaded' => 'Document uploaded.',
         'upload_failed' => 'The file could not be stored. Try again.',
         'download' => 'Download',
+        'not_in_branch' => 'This document belongs to another branch.',
         'delete' => 'Delete',
         'delete_help' => 'This deletes the document record and the stored file.',
         'deleted' => 'Document deleted.',

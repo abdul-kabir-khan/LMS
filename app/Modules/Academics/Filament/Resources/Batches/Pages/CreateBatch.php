@@ -14,14 +14,19 @@ class CreateBatch extends CreateRecord
 
     /**
      * The branch comes from context, never from the form, so a batch cannot be
-     * created in a branch the actor is not working in.
+     * created in a branch the actor is not working in. The context wins even if
+     * a branch_id somehow reaches the payload (it is not a form field).
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        $data['branch_id'] ??= app(BranchContext::class)->id();
+        $branchId = app(BranchContext::class)->id();
+
+        if ($branchId !== null) {
+            $data['branch_id'] = $branchId;
+        }
 
         return $data;
     }

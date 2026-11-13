@@ -14,14 +14,19 @@ class CreateCourse extends CreateRecord
 
     /**
      * The branch is not a form field: it comes from the active branch context,
-     * so a user cannot create a course in a branch they are not working in.
+     * so a user cannot create a course in a branch they are not working in. The
+     * context wins over anything submitted in the payload.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        $data['branch_id'] ??= app(BranchContext::class)->id();
+        $branchId = app(BranchContext::class)->id();
+
+        if ($branchId !== null) {
+            $data['branch_id'] = $branchId;
+        }
 
         return $data;
     }

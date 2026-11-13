@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Modules\Students\Services;
 
 use App\Modules\Platform\Models\File;
+use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Enums\DocumentType;
 use App\Modules\Students\Models\Student;
 use App\Modules\Students\Models\StudentDocument;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -98,10 +100,19 @@ final class StudentDocumentService
 
     /**
      * A short-lived signed link. The signature is the authorisation, so it is only
-     * ever produced for a caller that already passed the document policy.
+     * ever produced for a caller that already passed the document policy — and
+     * never for a document in another branch while a branch context is active.
+     *
+     * @throws AuthorizationException when the document belongs to another branch
      */
     public function temporaryDownloadUrl(StudentDocument $document): string
     {
+        $context = app(BranchContext::class);
+
+        if ($context->has() && $document->student?->branch_id !== $context->id()) {
+            throw new AuthorizationException(__('academics.document.not_in_branch'));
+        }
+
         return URL::temporarySignedRoute(
             'student-documents.download',
             CarbonImmutable::now()->addMinutes((int) config('institute.document_link_minutes', 10)),

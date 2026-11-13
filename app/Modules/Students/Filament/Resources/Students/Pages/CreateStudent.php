@@ -13,15 +13,20 @@ class CreateStudent extends CreateRecord
     protected static string $resource = StudentResource::class;
 
     /**
-     * The branch comes from context, never from the form. The student number is
-     * allocated by the model once the branch is known.
+     * The branch comes from context, never from the form; the student number is
+     * allocated by the model once the branch is known. The context wins over
+     * anything submitted in the payload.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        $data['branch_id'] ??= app(BranchContext::class)->id();
+        $branchId = app(BranchContext::class)->id();
+
+        if ($branchId !== null) {
+            $data['branch_id'] = $branchId;
+        }
 
         return $data;
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Platform\Filament\Pages;
 
+use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\Settings;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -20,11 +21,13 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 
 /**
- * Edits the institute-wide settings. Values are written through the Settings
- * service rather than the model so the cache is flushed with every change.
+ * Edits settings. Values are written through the Settings service rather than the
+ * model so the cache is flushed with every change.
  *
- * Branch overrides exist in the data model but are not exposed yet; a branch
- * admin editing this page changes the institute default.
+ * Scope follows the actor: a super administrator edits the institute default,
+ * while anyone else edits their own branch's values. Saving from branch A must
+ * never change what branch B reads, which is why the branch id is derived from
+ * the authenticated user rather than from the form.
  *
  * @property-read Schema $form
  */
@@ -135,6 +138,9 @@ class ManageSettings extends Page
         $data = $this->form->getState();
         $settings = app(Settings::class);
 
+        $user = auth()->user();
+        $branchId = $user instanceof User && ! $user->isSuperAdmin() ? $user->branch_id : null;
+
         /** @var list<string> $integerKeys */
         $integerKeys = ['fee_grace_days', 'student_number_padding', 'attendance_threshold_percent'];
 
@@ -143,7 +149,7 @@ class ManageSettings extends Page
                 continue;
             }
 
-            $settings->set($key, in_array($key, $integerKeys, true) ? (int) $value : (string) $value);
+            $settings->set($key, in_array($key, $integerKeys, true) ? (int) $value : (string) $value, $branchId);
         }
 
         Notification::make()

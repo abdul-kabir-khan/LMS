@@ -6,6 +6,7 @@ namespace App\Modules\Academics\Filament\Resources\Batches\Schemas;
 
 use App\Modules\Academics\Enums\BatchStatus;
 use App\Modules\Academics\Enums\CourseMode;
+use App\Modules\Academics\Rules\CourseInBranch;
 use App\Modules\Platform\Support\BranchContext;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -41,7 +42,10 @@ class BatchForm
                             )
                             ->searchable()
                             ->preload()
-                            ->required(),
+                            ->required()
+                            // The options are filtered, but a tampered payload can
+                            // post any id; the rule rejects a course outside the branch.
+                            ->rules([CourseInBranch::forCurrentContext()]),
 
                         TextInput::make('code')
                             ->label(__('academics.batch.code'))

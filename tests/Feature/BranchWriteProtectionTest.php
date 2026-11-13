@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Modules\Academics\Enums\BatchStatus;
+use App\Modules\Academics\Enums\CourseMode;
+use App\Modules\Academics\Filament\Resources\Batches\Pages\CreateBatch;
+use App\Modules\Academics\Filament\Resources\Courses\Pages\CreateCourse;
+use App\Modules\Academics\Models\Batch;
+use App\Modules\Academics\Models\Course;
+use App\Modules\Academics\Models\Program;
+use App\Modules\Platform\Filament\Pages\ManageSettings;
+use App\Modules\Platform\Filament\Resources\Users\Pages\CreateUser;
+use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Models\User;
+use App\Modules\Platform\Services\Settings;
+use App\Modules\Platform\Support\BranchContext;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+/**
+ * Branch boundaries on writes and on the settings screen (ROADMAP Phase 2.1).
+ *
+ * The cross-branch read tests prove a foreign record cannot be opened. These
+ * prove the other half: a branch admin cannot create data for another branch by
+ * posting an id the form never offered, and cannot change another branch's
+ * settings from the shared settings page.
+ */
+final class BranchWriteProtectionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Branch $alpha;
+
+    private Branch $beta;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config()->set('institute.require_mfa', false);
+
+        $this->seed(RolesAndPermissionsSeeder::class);
+        app(BranchContext::class)->clear();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->alpha = Branch::factory()->create(['code' => 'ALPHA']);
+        $this->beta = Branch::factory()->create(['code' => 'BETA']);
+
+        $this->admin = $this->userWithRole('branch_admin', $this->alpha);
+
+        // The panel sets this per request; Livewire tests call the page directly.
+        app(BranchContext::class)->set($this->alpha->id);
+    }
+
+    protected function tearDown(): void
+    {
+        app(BranchContext::class)->clear();
+
+        parent::tearDown();
+    }
+
+    public function test_a_batch_cannot_be_scheduled_against_another_branchs_course(): void
+    {
+        $foreignCourse = Course::factory()->create(['branch_id' => $this->beta->id]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(CreateBatch::class)
+            ->fillForm([
+                'course_id' => $foreignCourse->id,
+                'code' => 'BETA-BORROW',
+                'start_date' => now()->addWeek()->toDateString(),
+                'capacity' => 12,
+                'mode' => CourseMode::Physical->value,
+                'status' => BatchStatus::Planned->value,
+                'room' => 'Room 1',
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['course_id']);
+
+        $this->assertDatabaseMissing('batches', ['code' => 'BETA-BORROW']);
+    }
+
+    public function test_a_created_batch_always_belongs_to_the_admins_branch(): void
+    {
+        $ownCourse = Course::factory()->create(['branch_id' => $this->alpha->id]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(CreateBatch::class)
+            ->fillForm([
+                'course_id' => $ownCourse->id,
+                'code' => 'ALPHA-B1',
+                'start_date' => now()->addWeek()->toDateString(),
+                'capacity' => 12,
+                'mode' => CourseMode::Physical->value,
+                'status' => BatchStatus::Planned->value,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $batch = Batch::query()->where('code', 'ALPHA-B1')->firstOrFail();
+
+        $this->assertSame($this->alpha->id, $batch->branch_id);
+    }
+
+    public function test_a_submitted_branch_id_cannot_move_a_new_course_to_another_branch(): void
+    {
+        $program = Program::factory()->create();
+
+        $this->actingAs($this->admin);
+
+        // The form has no branch field, so this is what a tampered payload would
+        // try: set the branch directly in the component state.
+        Livewire::test(CreateCourse::class)
+            ->fillForm([
+                'program_id' => $program->id,
+                'code' => 'X-100',
+                'name' => 'Cross Branch Course',
+                'slug' => 'cross-branch-course',
+                'mode' => CourseMode::Physical->value,
+                'duration_weeks' => 12,
+                'sessions_count' => 24,
+                'fee_total_paisa' => '35000.00',
+            ])
+            ->set('data.branch_id', $this->beta->id)
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $course = Course::query()->where('code', 'X-100')->first();
+
+        $this->assertNotNull($course, 'The course should be created in the admin’s own branch.');
+        $this->assertSame($this->alpha->id, $course->branch_id);
+    }
+
+    public function test_a_user_cannot_be_created_in_another_branch(): void
+    {
+        $this->actingAs($this->admin);
+
+        $roleId = Role::findByName('course_coordinator')->id;
+
+        Livewire::test(CreateUser::class)
+            ->fillForm([
+                'name' => 'New Coordinator',
+                'email' => 'coordinator@example.test',
+                'status' => 'active',
+                'password' => 'staff-password-123',
+                'roles' => [$roleId],
+            ])
+            ->set('data.branch_id', $this->beta->id)
+            ->call('create');
+
+        $created = User::query()->where('email', 'coordinator@example.test')->first();
+
+        $this->assertNotNull($created, 'The user should be created in the admin’s own branch.');
+        $this->assertSame($this->alpha->id, $created->branch_id);
+    }
+
+    public function test_a_branch_admin_saves_settings_to_their_own_branch_only(): void
+    {
+        $this->actingAs($this->admin);
+
+        Livewire::test(ManageSettings::class)
+            ->fillForm([
+                'currency' => 'PKR',
+                'fee_grace_days' => 3,
+                'student_number_prefix' => 'ALP',
+                'student_number_padding' => 4,
+                'attendance_threshold_percent' => 88,
+            ])
+            ->call('save');
+
+        $this->assertDatabaseHas('settings', [
+            'key' => 'attendance_threshold_percent',
+            'branch_id' => $this->alpha->id,
+        ]);
+
+        $this->assertDatabaseMissing('settings', [
+            'key' => 'attendance_threshold_percent',
+            'branch_id' => null,
+        ]);
+
+        // Another branch must still read the institute default.
+        app(BranchContext::class)->set($this->beta->id);
+
+        $this->assertSame(
+            (int) config('institute.attendance_threshold_percent'),
+            app(Settings::class)->attendanceThresholdPercent(),
+            'Saving in one branch must not change what another branch reads.',
+        );
+    }
+
+    public function test_a_super_admin_saves_settings_as_the_institute_default(): void
+    {
+        $superAdmin = $this->userWithRole('super_admin', $this->alpha);
+
+        $this->actingAs($superAdmin);
+        app(BranchContext::class)->set(null);
+
+        Livewire::test(ManageSettings::class)
+            ->fillForm([
+                'currency' => 'PKR',
+                'fee_grace_days' => 2,
+                'student_number_prefix' => 'INS',
+                'student_number_padding' => 5,
+                'attendance_threshold_percent' => 81,
+            ])
+            ->call('save');
+
+        $this->assertDatabaseHas('settings', [
+            'key' => 'attendance_threshold_percent',
+            'branch_id' => null,
+        ]);
+
+        app(BranchContext::class)->set($this->beta->id);
+
+        $this->assertSame(81, app(Settings::class)->attendanceThresholdPercent());
+    }
+
+    private function userWithRole(string $role, Branch $branch): User
+    {
+        $user = User::factory()->create(['branch_id' => $branch->id]);
+        $user->assignRole($role);
+
+        return $user;
+    }
+}
