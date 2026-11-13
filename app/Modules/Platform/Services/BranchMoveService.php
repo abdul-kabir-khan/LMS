@@ -95,22 +95,17 @@ final class BranchMoveService
         }
     }
 
-    private function identifierOf(Model $record): string
-    {
-        $attribute = match (true) {
-            $record instanceof Course, $record instanceof Batch => 'code',
-            $record instanceof Student => 'student_no',
-            default => null,
-        };
-
-        return $attribute === null ? '' : (string) $record->getAttribute($attribute);
-    }
-
     private function failIdentifierTaken(Model $record): never
     {
+        $identifier = match (true) {
+            $record instanceof Course, $record instanceof Batch => (string) $record->getAttribute('code'),
+            $record instanceof Student => (string) $record->getAttribute('student_no'),
+            default => '',
+        };
+
         throw ValidationException::withMessages([
             'branch_id' => __('platform.branch.identifier_taken', [
-                'identifier' => $this->identifierOf($record),
+                'identifier' => $identifier,
             ]),
         ]);
     }

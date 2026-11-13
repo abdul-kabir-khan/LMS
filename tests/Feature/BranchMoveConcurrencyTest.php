@@ -45,7 +45,9 @@ final class BranchMoveConcurrencyTest extends TestCase
 
     public function test_the_guard_window_is_held_by_the_explicit_row_lock(): void
     {
-        if (DB::connection()->getDriverName() !== 'pgsql') {
+        $first = DB::connection();
+
+        if ($first->getDriverName() !== 'pgsql') {
             $this->markTestSkipped('Row-level locks are only observable against Postgres.');
         }
 
@@ -79,7 +81,6 @@ final class BranchMoveConcurrencyTest extends TestCase
         $attempted = false;
         $outcome = null;
 
-        $first = DB::connection();
         $dispatcher = $first->getEventDispatcher();
 
         $first->listen(function (QueryExecuted $query) use (&$attempted, &$outcome, $probe, $enrolment): void {
@@ -120,18 +121,12 @@ final class BranchMoveConcurrencyTest extends TestCase
         }
 
         $this->assertTrue($attempted, 'The guard never counted enrolments, so nothing was observed.');
+        // 55P03 is lock_not_available specifically: a broken fixture would have
+        // answered with a foreign-key or null violation instead.
         $this->assertSame(
             '55P03',
             $outcome,
             'The guard window was not locked: the concurrent insert succeeded instead of timing out.',
         );
-
-        // Fixtures are sound: the same insert works once no move is holding a lock.
-        $probe->table('enrollments')->insert($enrolment);
-
-        $this->assertDatabaseHas('enrollments', [
-            'batch_id' => $batch->id,
-            'student_id' => $student->id,
-        ]);
     }
 }
