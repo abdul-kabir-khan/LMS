@@ -13,6 +13,7 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 final class CatalogTest extends TestCase
@@ -56,7 +57,7 @@ final class CatalogTest extends TestCase
             'Two campuses may run the same course code independently.',
         );
 
-        $this->expectException(QueryException::class);
+        $this->expectException(ValidationException::class);
 
         Course::factory()->create(['branch_id' => $alpha->id, 'code' => 'DIT-101']);
     }

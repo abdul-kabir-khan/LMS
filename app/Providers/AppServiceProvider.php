@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\FeeStructure;
 use App\Modules\Academics\Models\Program;
+use App\Modules\Academics\Models\TimetableSession;
+use App\Modules\Academics\Policies\BatchPolicy;
 use App\Modules\Academics\Policies\CoursePolicy;
 use App\Modules\Academics\Policies\FeeStructurePolicy;
 use App\Modules\Academics\Policies\ProgramPolicy;
+use App\Modules\Academics\Policies\TimetableSessionPolicy;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Observers\AuditObserver;
@@ -53,6 +57,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Program::class, ProgramPolicy::class);
         Gate::policy(Course::class, CoursePolicy::class);
         Gate::policy(FeeStructure::class, FeeStructurePolicy::class);
+        Gate::policy(Batch::class, BatchPolicy::class);
+        Gate::policy(TimetableSession::class, TimetableSessionPolicy::class);
 
         // Super administrators bypass ability checks; their actions are audited.
         Gate::before(function (User $user): ?bool {
@@ -71,6 +77,8 @@ class AppServiceProvider extends ServiceProvider
         Program::observe($observer);
         Course::observe($observer);
         FeeStructure::observe($observer);
+        Batch::observe($observer);
+        TimetableSession::observe($observer);
     }
 
     /**

@@ -43,12 +43,64 @@ return [
         'is_published_hint' => 'Only published courses appear in the public catalog.',
         'publish' => 'Publish',
         'unpublish' => 'Unpublish',
+        'code_taken' => 'This course code is already used in this branch.',
+        'slug_taken' => 'This slug is already used in this branch.',
     ],
 
     'mode' => [
         'online' => 'Online',
         'physical' => 'Physical',
         'hybrid' => 'Hybrid',
+    ],
+
+    'batch' => [
+        'label' => 'Batch',
+        'plural' => 'Batches',
+        'code' => 'Batch code',
+        'course' => 'Course',
+        'start_date' => 'Start date',
+        'end_date' => 'End date',
+        'capacity' => 'Capacity',
+        'mode' => 'Mode',
+        'instructor' => 'Instructor',
+        'room' => 'Room',
+        'status' => 'Status',
+        'sessions_count' => 'Sessions',
+        'no_instructor' => 'Unassigned',
+    ],
+
+    'batch_status' => [
+        'planned' => 'Planned',
+        'active' => 'Active',
+        'completed' => 'Completed',
+        'cancelled' => 'Cancelled',
+    ],
+
+    'session_status' => [
+        'scheduled' => 'Scheduled',
+        'held' => 'Held',
+        'cancelled' => 'Cancelled',
+    ],
+
+    'session' => [
+        'label' => 'Timetable session',
+        'plural' => 'Timetable',
+        'sequence' => '#',
+        'date' => 'Date',
+        'starts_at' => 'Starts',
+        'ends_at' => 'Ends',
+        'room' => 'Room',
+        'topic' => 'Topic',
+        'status' => 'Status',
+        'generate' => 'Generate sessions',
+        'generate_help' => 'One session per week, repeated for the course\'s session count. Existing sessions are kept.',
+        'first_date' => 'First session date',
+        'start_time' => 'Start time',
+        'duration' => 'Duration (minutes)',
+        'generated' => '{1} :count session created|[2,*] :count sessions created',
+        'none_created' => 'No sessions were created; the timetable is already complete.',
+        'instructor_conflict' => 'The instructor already teaches a session at :time on :date.',
+        'overlap' => 'This session overlaps another session of the same instructor.',
     ],
 
     'fee_structure' => [
@@ -63,6 +115,7 @@ return [
         'component_amount' => 'Amount (PKR)',
         'effective_from' => 'Effective from',
         'mismatch' => 'The components add up to :sum, which does not match the total of :total.',
+        'course_not_in_branch' => 'That course belongs to another branch and cannot be priced here.',
         'immutable' => 'Fee structures cannot be edited. Create a new version instead.',
     ],
 ];

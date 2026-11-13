@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Validation\ValidationException;
 
 /**
  * A course is what a branch offers. It is branch-scoped, and `code`/`slug` are
@@ -65,6 +66,44 @@ class Course extends Model
             'fee_total_paisa' => 'integer',
             'is_published' => 'boolean',
         ];
+    }
+
+    /**
+     * Turn a duplicate code or slug into a field-level validation error instead
+     * of a database error. The unique indexes remain the final guard; this makes
+     * the failure readable for every caller, not just the Filament form.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Course $course): void {
+            $duplicates = self::withoutBranchScope(
+                // @allow-cross-branch: the duplicate check is scoped to the course's own branch
+                fn (): array => self::query()
+                    ->where('branch_id', $course->branch_id)
+                    ->whereKeyNot($course->getKey() ?? 0)
+                    ->where(fn ($query) => $query
+                        ->where('code', $course->code)
+                        ->orWhere('slug', $course->slug))
+                    ->get(['code', 'slug'])
+                    ->all(),
+            );
+
+            $errors = [];
+
+            foreach ($duplicates as $duplicate) {
+                if ($duplicate->code === $course->code) {
+                    $errors['code'] = __('academics.course.code_taken');
+                }
+
+                if ($duplicate->slug === $course->slug) {
+                    $errors['slug'] = __('academics.course.slug_taken');
+                }
+            }
+
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
+        });
     }
 
     /** @return BelongsTo<Program, $this> */

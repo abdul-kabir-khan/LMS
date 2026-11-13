@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Academics\Filament\Resources\Courses\Schemas;
 
 use App\Modules\Academics\Enums\CourseMode;
+use App\Modules\Platform\Support\BranchContext;
 use App\Support\Money;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -14,11 +15,16 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\RawJs;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Unique;
 
 class CourseForm
 {
     public static function configure(Schema $schema): Schema
     {
+        // Codes and slugs are unique per branch, so the uniqueness rule must be
+        // scoped to it — without the scope a second branch could not reuse a code.
+        $branchId = app(BranchContext::class)->id() ?? auth()->user()?->getAttribute('branch_id');
+
         return $schema
             ->components([
                 Section::make(__('academics.course.label'))
@@ -38,6 +44,14 @@ class CourseForm
                             ->dehydrateStateUsing(fn (?string $state): ?string => $state === null
                                 ? null
                                 : Str::upper(trim($state)))
+                            ->unique(
+                                ignoreRecord: true,
+                                modifyRuleUsing: fn (Unique $rule) => $rule->when(
+                                    $branchId !== null,
+                                    fn (Unique $rule) => $rule->where('branch_id', $branchId),
+                                ),
+                            )
+                            ->validationMessages(['unique' => __('academics.course.code_taken')])
                             ->helperText(__('academics.course.code_hint')),
 
                         TextInput::make('name')
@@ -54,6 +68,14 @@ class CourseForm
                         TextInput::make('slug')
                             ->label(__('academics.course.slug'))
                             ->maxLength(255)
+                            ->unique(
+                                ignoreRecord: true,
+                                modifyRuleUsing: fn (Unique $rule) => $rule->when(
+                                    $branchId !== null,
+                                    fn (Unique $rule) => $rule->where('branch_id', $branchId),
+                                ),
+                            )
+                            ->validationMessages(['unique' => __('academics.course.slug_taken')])
                             ->helperText(__('academics.course.slug_hint')),
 
                         TextInput::make('level')

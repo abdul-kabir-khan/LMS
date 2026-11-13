@@ -47,7 +47,7 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 - [x] Branches (shipped in Phase 1), programs, courses (with publish state), fee structures (structure only, versioned and append-only)
 - [ ] Settings service (carried from Phase 1): currency, fee grace days, numbering prefixes, cached and branch-overridable
 - [x] Catalog seeders with realistic demo data (3 programs, 6 courses, first fee version each); student demo data arrives with student CRUD
-- [ ] Batches, timetable session generation and editing
+- [x] Batches, timetable session generation and editing (weekly pattern, instructor double-booking rejected, sessions editable)
 - [ ] Student CRUD, student ID sequence, status lifecycle
 - [ ] Guardians and student-guardian links
 - [ ] Document upload with type/expiry and signed download

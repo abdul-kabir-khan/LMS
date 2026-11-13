@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Academics\Filament\Resources\FeeStructures\Schemas;
 
+use App\Modules\Academics\Rules\CourseInBranch;
+use App\Modules\Platform\Support\BranchContext;
 use App\Support\Money;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Repeater;
@@ -19,10 +21,19 @@ class FeeStructureForm
             ->components([
                 Select::make('course_id')
                     ->label(__('academics.fee_structure.course'))
-                    ->relationship('course', 'name')
+                    ->relationship(
+                        'course',
+                        'name',
+                        // Only this branch's courses are offered as options.
+                        modifyQueryUsing: fn ($query) => $query->when(
+                            app(BranchContext::class)->id(),
+                            fn ($query, int $branchId) => $query->where('branch_id', $branchId),
+                        ),
+                    )
                     ->searchable()
                     ->preload()
-                    ->required(),
+                    ->required()
+                    ->rules([CourseInBranch::forCurrentContext()]),
 
                 DatePicker::make('effective_from')
                     ->label(__('academics.fee_structure.effective_from'))

@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
             RolesAndPermissionsSeeder::class,
             SuperAdminSeeder::class,
             CatalogSeeder::class,
+            BatchSeeder::class,
         ]);
     }
 }
