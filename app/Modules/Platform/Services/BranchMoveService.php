@@ -58,8 +58,65 @@ final class BranchMoveService
             ]);
         }
 
-        $batches = $record instanceof Course ? $this->batchesFor($record) : new Collection;
+        /*
+         * The guards run *inside* the transaction, after the moving record and its
+         * batches are locked. Checking first and writing afterwards would leave a
+         * window where an enrolment or batch could be created between the check
+         * and the update, and the move would then carry a record that gained
+         * dependants in the meantime.
+         *
+         * The locks are what makes the re-check meaningful: inserting an enrolment
+         * takes a KEY SHARE lock on its batch and student rows, which conflicts
+         * with the FOR UPDATE held here, so a concurrent insert waits or fails
+         * instead of slipping past the count.
+         */
+        DB::transaction(function () use ($record, $targetBranchId, $includeBatches): void {
+            $locked = $this->lock($record);
 
+            $batches = $locked instanceof Course ? $this->lockBatchesFor($locked) : new Collection;
+
+            $this->guard($locked, $batches, $targetBranchId, $includeBatches);
+
+            foreach ($batches as $batch) {
+                $batch->update(['branch_id' => $targetBranchId]);
+            }
+
+            $locked->update(['branch_id' => $targetBranchId]);
+        });
+    }
+
+    private function lock(Model $record): Model
+    {
+        $locked = $record->newQueryWithoutScopes()
+            ->whereKey($record->getKey())
+            ->lockForUpdate()
+            ->first();
+
+        abort_if($locked === null, 404);
+
+        return $locked;
+    }
+
+    /** @return Collection<int, Batch> */
+    private function lockBatchesFor(Course $course): Collection
+    {
+        return Batch::withoutBranchScope(
+            // @allow-cross-branch: locking the dependants that move with the course
+            fn (): Collection => Batch::query()
+                ->where('course_id', $course->getKey())
+                ->lockForUpdate()
+                ->get(),
+        );
+    }
+
+    /**
+     * All rules that depend on other records. Re-run inside the transaction while
+     * the locked rows are held.
+     *
+     * @param  Collection<int, Batch>  $batches
+     */
+    private function guard(Model $record, Collection $batches, int $targetBranchId, bool $includeBatches): void
+    {
         if ($batches->isNotEmpty() && ! $includeBatches) {
             throw ValidationException::withMessages([
                 'branch_id' => __('platform.branch.has_batches'),
@@ -72,23 +129,6 @@ final class BranchMoveService
 
         $this->assertNoDependentEnrolments($record);
         $this->assertIdentifierAvailable($record, $targetBranchId);
-
-        DB::transaction(function () use ($record, $batches, $targetBranchId): void {
-            foreach ($batches as $batch) {
-                $batch->update(['branch_id' => $targetBranchId]);
-            }
-
-            $record->update(['branch_id' => $targetBranchId]);
-        });
-    }
-
-    /** @return Collection<int, Batch> */
-    private function batchesFor(Course $course): Collection
-    {
-        return Batch::withoutBranchScope(
-            // @allow-cross-branch: collecting the dependants that move with the course
-            fn (): Collection => Batch::query()->where('course_id', $course->getKey())->get(),
-        );
     }
 
     /** @param  Collection<int, Batch>  $batches */

@@ -370,3 +370,4 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 - Moving an enrolled cohort means withdrawing/creating enrolments first, which is a future feature rather than a hidden side effect of this action.
 - Users cannot be moved yet; staff moves also re-scope sessions and audit history and deserve their own slice.
 - The action moves each batch with its own `update()`, so the audit trail has one entry per affected record inside a single transaction.
+- The dependant checks run inside that transaction after `FOR UPDATE` locks on the record and its batches. An insert into `enrollments` takes a KEY SHARE lock on those rows and therefore waits behind the move, so a cohort cannot acquire its first student between the guard and the write.

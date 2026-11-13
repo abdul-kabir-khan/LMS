@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Modules\Academics\Filament\Resources\Batches\Pages\ListBatches;
 use App\Modules\Academics\Filament\Resources\Courses\Pages\ListCourses;
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
@@ -13,6 +14,7 @@ use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\BranchMoveService;
 use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Filament\Resources\Students\Pages\ListStudents;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
@@ -150,6 +152,64 @@ final class BranchMoveTest extends TestCase
 
         $this->assertSame($this->beta->id, $course->fresh()->branch_id);
         $this->assertSame($this->beta->id, $batch->fresh()->branch_id);
+    }
+
+    public function test_the_batch_table_exposes_the_move_action_to_super_admins_only(): void
+    {
+        $batch = Batch::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'code' => 'TBL-B1',
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        // Check the branch admin's view first: after the move the record is no
+        // longer in their table at all.
+        $this->actingAs($this->branchAdmin);
+        app(BranchContext::class)->set($this->alpha->id);
+
+        Livewire::test(ListBatches::class)
+            ->assertActionHidden(TestAction::make('moveToBranch')->table($batch));
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        Livewire::test(ListBatches::class)
+            ->assertActionVisible(TestAction::make('moveToBranch')->table($batch))
+            ->callAction(
+                TestAction::make('moveToBranch')->table($batch),
+                data: ['branch_id' => $this->beta->id],
+            );
+
+        $this->assertSame($this->beta->id, $batch->fresh()->branch_id);
+    }
+
+    public function test_the_student_table_exposes_the_move_action_to_super_admins_only(): void
+    {
+        $student = Student::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'last_name' => 'Movable',
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->actingAs($this->branchAdmin);
+        app(BranchContext::class)->set($this->alpha->id);
+
+        Livewire::test(ListStudents::class)
+            ->assertActionHidden(TestAction::make('moveToBranch')->table($student));
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        Livewire::test(ListStudents::class)
+            ->assertActionVisible(TestAction::make('moveToBranch')->table($student))
+            ->callAction(
+                TestAction::make('moveToBranch')->table($student),
+                data: ['branch_id' => $this->beta->id],
+            );
+
+        $this->assertSame($this->beta->id, $student->fresh()->branch_id);
     }
 
     public function test_a_course_moves_together_with_its_batches(): void
