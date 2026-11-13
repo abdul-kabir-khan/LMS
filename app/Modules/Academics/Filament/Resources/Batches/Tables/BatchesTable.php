@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Academics\Filament\Resources\Batches\Tables;
 
 use App\Modules\Academics\Enums\BatchStatus;
+use App\Modules\Platform\Filament\Actions\MoveToBranchAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -70,6 +71,7 @@ class BatchesTable
             ])
             ->recordActions([
                 EditAction::make(),
+                MoveToBranchAction::make(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([

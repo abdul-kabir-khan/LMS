@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Students\Filament\Resources\Students\Tables;
 
+use App\Modules\Platform\Filament\Actions\MoveToBranchAction;
 use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
 use Filament\Actions\BulkActionGroup;
@@ -59,6 +60,7 @@ class StudentsTable
             ])
             ->recordActions([
                 EditAction::make(),
+                MoveToBranchAction::make(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([

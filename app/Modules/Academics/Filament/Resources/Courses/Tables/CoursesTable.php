@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Academics\Filament\Resources\Courses\Tables;
 
 use App\Modules\Academics\Enums\CourseMode;
+use App\Modules\Platform\Filament\Actions\MoveToBranchAction;
 use App\Support\Money;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -71,6 +72,7 @@ class CoursesTable
             ])
             ->recordActions([
                 EditAction::make(),
+                MoveToBranchAction::make(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
