@@ -22,7 +22,9 @@ use App\Modules\Platform\Observers\AuditObserver;
 use App\Modules\Platform\Policies\BranchPolicy;
 use App\Modules\Platform\Policies\UserPolicy;
 use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Models\Guardian;
 use App\Modules\Students\Models\Student;
+use App\Modules\Students\Policies\GuardianPolicy;
 use App\Modules\Students\Policies\StudentPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -65,6 +67,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(TimetableSession::class, TimetableSessionPolicy::class);
         Gate::policy(Enrollment::class, EnrollmentPolicy::class);
         Gate::policy(Student::class, StudentPolicy::class);
+        Gate::policy(Guardian::class, GuardianPolicy::class);
 
         // Super administrators bypass ability checks; their actions are audited.
         Gate::before(function (User $user): ?bool {
@@ -89,6 +92,7 @@ class AppServiceProvider extends ServiceProvider
         // Roster and student changes decide eligibility for certificates and fees.
         Enrollment::observe($observer);
         Student::observe($observer);
+        Guardian::observe($observer);
     }
 
     /**

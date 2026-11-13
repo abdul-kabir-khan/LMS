@@ -7,6 +7,7 @@ namespace App\Modules\Students\Filament\Resources\Students;
 use App\Modules\Students\Filament\Resources\Students\Pages\CreateStudent;
 use App\Modules\Students\Filament\Resources\Students\Pages\EditStudent;
 use App\Modules\Students\Filament\Resources\Students\Pages\ListStudents;
+use App\Modules\Students\Filament\Resources\Students\RelationManagers\GuardiansRelationManager;
 use App\Modules\Students\Filament\Resources\Students\Schemas\StudentForm;
 use App\Modules\Students\Filament\Resources\Students\Tables\StudentsTable;
 use App\Modules\Students\Models\Student;
@@ -49,6 +50,14 @@ class StudentResource extends Resource
     public static function table(Table $table): Table
     {
         return StudentsTable::configure($table);
+    }
+
+    /** @return array<int, mixed> */
+    public static function getRelations(): array
+    {
+        return [
+            GuardiansRelationManager::class,
+        ];
     }
 
     /** @return array<string, mixed> */

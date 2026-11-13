@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
             CatalogSeeder::class,
             BatchSeeder::class,
             StudentSeeder::class,
+            GuardianSeeder::class,
         ]);
     }
 }

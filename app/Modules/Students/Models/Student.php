@@ -11,6 +11,7 @@ use App\Modules\Students\Enums\StudentStatus;
 use Database\Factories\StudentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
@@ -154,6 +155,20 @@ class Student extends Model
     public function enrollments(): HasMany
     {
         return $this->hasMany(Enrollment::class);
+    }
+
+    /**
+     * Guardians are shared people, not student attributes: siblings share one
+     * guardian record. `is_primary` marks who is contacted first.
+     *
+     * @return BelongsToMany<Guardian, $this, StudentGuardian, 'pivot'>
+     */
+    public function guardians(): BelongsToMany
+    {
+        return $this->belongsToMany(Guardian::class, 'student_guardians')
+            ->using(StudentGuardian::class)
+            ->withPivot('is_primary')
+            ->withTimestamps();
     }
 
     public static function newFactory(): StudentFactory

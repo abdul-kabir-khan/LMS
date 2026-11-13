@@ -49,7 +49,7 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 - [x] Catalog seeders with realistic demo data (3 programs, 6 courses, first fee version each); student demo data arrives with student CRUD
 - [x] Batches, timetable session generation and editing (weekly pattern, instructor double-booking rejected, sessions editable)
 - [x] Student CRUD, student ID sequence, status lifecycle (branches own their numbering; transitions are explicit moves)
-- [ ] Guardians and student-guardian links
+- [x] Guardians and student-guardian links (one primary guardian per student, shared across siblings)
 - [ ] Document upload with type/expiry and signed download
 - [x] Student search and list views with branch scoping
 - [x] Enrollment into a batch with eligibility checks (seat, branch, student status, duplicate guard) — pulled forward from Phase 3
