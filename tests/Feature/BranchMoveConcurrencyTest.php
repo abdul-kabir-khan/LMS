@@ -12,34 +12,38 @@ use App\Modules\Platform\Services\BranchMoveService;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Proves a concurrent enrolment insert is blocked while a move is in flight.
+ * Proves the explicit FOR UPDATE lock is what holds the guard window shut.
  *
- * SQLite silently ignores lockForUpdate, so this test skips itself there; it runs
- * in the CI integration job against the real Postgres service.
+ * SQLite ignores lockForUpdate, so this test skips itself there; the CI
+ * integration job runs it against real Postgres with --fail-on-skipped.
  *
- * Scope, stated honestly: it proves the guarantee (an insert cannot land while a
- * move holds the row), not the mechanism in isolation. Removing the explicit
- * `lockForUpdate()` from the service does not make this test fail, because the
- * UPDATE that follows the guard takes the same row lock; the explicit lock's own
- * job is to freeze the counts the guard reads, which needs either two processes
- * paused at that point or an injected hook to observe.
+ * The probe fires on the guard's own `select ... from enrollments` — after the
+ * lock is taken but *before* the UPDATE, which has not run yet. A second
+ * connection then tries to insert an enrolment with a lock timeout:
+ *
+ * - with the explicit lock, Postgres answers 55P03 (lock_not_available);
+ * - without it, the insert succeeds (nothing holds the batch row yet) and this
+ *   test fails.
+ *
+ * The instrumentation is entirely test-side (a connection query listener), so no
+ * production hook exists solely for tests.
  *
  * DatabaseMigrations (not RefreshDatabase) is required: RefreshDatabase wraps the
- * test in a transaction, and a second connection could then not see the fixture
- * rows at all — the insert would fail on the foreign key instead of waiting on
- * the row lock, which is exactly what this test must distinguish.
+ * test in a transaction, and the second connection could not see the fixtures at
+ * all — the insert would fail on the foreign key instead of waiting on the lock.
  */
 final class BranchMoveConcurrencyTest extends TestCase
 {
     use DatabaseMigrations;
 
-    public function test_the_move_lock_blocks_a_concurrent_enrolment_insert(): void
+    public function test_the_guard_window_is_held_by_the_explicit_row_lock(): void
     {
         if (DB::connection()->getDriverName() !== 'pgsql') {
             $this->markTestSkipped('Row-level locks are only observable against Postgres.');
@@ -72,30 +76,57 @@ final class BranchMoveConcurrencyTest extends TestCase
             'status' => 'active',
         ];
 
-        $first = DB::connection();
-        $first->beginTransaction();
+        $attempted = false;
+        $outcome = null;
 
-        try {
-            // The service opens a savepoint; the outer transaction keeps the row
-            // locks held after the move returns.
-            app(BranchMoveService::class)->move($batch, $beta);
+        $first = DB::connection();
+        $dispatcher = $first->getEventDispatcher();
+
+        $first->listen(function (QueryExecuted $query) use (&$attempted, &$outcome, $probe, $enrolment): void {
+            if ($attempted) {
+                return;
+            }
+
+            $sql = strtolower($query->sql);
+
+            // The guard's count, not the probe's own insert.
+            if (! str_starts_with($sql, 'select') || ! str_contains($sql, 'enrollments')) {
+                return;
+            }
+
+            $attempted = true;
 
             try {
                 $probe->table('enrollments')->insert($enrolment);
-                $this->fail('The insert should have waited on the locked batch row.');
+                $outcome = 'inserted';
             } catch (QueryException $exception) {
-                $this->assertSame(
-                    '55P03',
-                    $exception->errorInfo[0] ?? null,
-                    'Expected lock_not_available from the lock timeout, not a foreign-key error.',
-                );
+                $outcome = $exception->errorInfo[0] ?? 'unknown';
             }
+        });
+
+        $first->beginTransaction();
+
+        try {
+            app(BranchMoveService::class)->move($batch, $beta);
         } finally {
+            // Drop the listener again: it must not leak into other tests.
+            $first->unsetEventDispatcher();
+
+            if ($dispatcher !== null) {
+                $first->setEventDispatcher($dispatcher);
+            }
+
             $first->rollBack();
         }
 
-        // Once the move's transaction is gone the same insert succeeds, so the
-        // block came from the lock and not from a broken fixture.
+        $this->assertTrue($attempted, 'The guard never counted enrolments, so nothing was observed.');
+        $this->assertSame(
+            '55P03',
+            $outcome,
+            'The guard window was not locked: the concurrent insert succeeded instead of timing out.',
+        );
+
+        // Fixtures are sound: the same insert works once no move is holding a lock.
         $probe->table('enrollments')->insert($enrolment);
 
         $this->assertDatabaseHas('enrollments', [

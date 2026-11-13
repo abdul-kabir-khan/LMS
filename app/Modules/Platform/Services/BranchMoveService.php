@@ -9,6 +9,7 @@ use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
+use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -90,11 +91,7 @@ final class BranchMoveService
             // record whose identifier the guard cannot see) still holds the unique
             // index. The caller gets the same message as a detected collision
             // instead of a 500.
-            throw ValidationException::withMessages([
-                'branch_id' => __('platform.branch.identifier_taken', [
-                    'identifier' => $this->identifierOf($record),
-                ]),
-            ]);
+            $this->failIdentifierTaken($record);
         }
     }
 
@@ -107,6 +104,15 @@ final class BranchMoveService
         };
 
         return $attribute === null ? '' : (string) $record->getAttribute($attribute);
+    }
+
+    private function failIdentifierTaken(Model $record): never
+    {
+        throw ValidationException::withMessages([
+            'branch_id' => __('platform.branch.identifier_taken', [
+                'identifier' => $this->identifierOf($record),
+            ]),
+        ]);
     }
 
     private function lock(Model $record): Model
@@ -215,64 +221,38 @@ final class BranchMoveService
      */
     private function assertIdentifierAvailable(Model $record, int $targetBranchId): void
     {
-        if ($record instanceof Course) {
-            $taken = Course::withoutBranchScope(
-                // @allow-cross-branch: checking the target branch for a collision
-                fn (): bool => Course::query()
-                    ->where('branch_id', $targetBranchId)
-                    ->where(function ($query) use ($record): void {
-                        $query->where('code', $record->getAttribute('code'))
-                            ->orWhere('slug', $record->getAttribute('slug'));
-                    })
-                    ->whereKeyNot($record->getKey())
-                    ->exists(),
-            );
+        $identifiers = match (true) {
+            $record instanceof Course => [
+                'code' => $record->getAttribute('code'),
+                'slug' => $record->getAttribute('slug'),
+            ],
+            $record instanceof Batch => ['code' => $record->getAttribute('code')],
+            $record instanceof Student => ['student_no' => $record->getAttribute('student_no')],
+            default => [],
+        };
 
-            if ($taken) {
-                throw ValidationException::withMessages([
-                    'branch_id' => __('platform.branch.identifier_taken', [
-                        'identifier' => (string) $record->getAttribute('code'),
-                    ]),
-                ]);
-            }
+        if ($identifiers === []) {
+            return;
         }
 
-        if ($record instanceof Batch) {
-            $taken = Batch::withoutBranchScope(
-                // @allow-cross-branch: checking the target branch for a collision
-                fn (): bool => Batch::query()
-                    ->where('branch_id', $targetBranchId)
-                    ->where('code', $record->getAttribute('code'))
-                    ->whereKeyNot($record->getKey())
-                    ->exists(),
-            );
+        // Soft-deleted rows stay excluded here on purpose: they still hold the
+        // unique index, so that collision is mapped to the same validation error
+        // from the database exception instead of being hidden by this query.
+        $taken = app(BranchContext::class)->runWithoutScope(
+            // @allow-cross-branch: checking the target branch for a collision
+            fn (): bool => $record->newQuery()
+                ->where('branch_id', $targetBranchId)
+                ->whereKeyNot($record->getKey())
+                ->where(function ($query) use ($identifiers): void {
+                    foreach ($identifiers as $column => $value) {
+                        $query->orWhere((string) $column, $value);
+                    }
+                })
+                ->exists(),
+        );
 
-            if ($taken) {
-                throw ValidationException::withMessages([
-                    'branch_id' => __('platform.branch.identifier_taken', [
-                        'identifier' => (string) $record->getAttribute('code'),
-                    ]),
-                ]);
-            }
-        }
-
-        if ($record instanceof Student) {
-            $taken = Student::withoutBranchScope(
-                // @allow-cross-branch: checking the target branch for a collision
-                fn (): bool => Student::query()
-                    ->where('branch_id', $targetBranchId)
-                    ->where('student_no', $record->getAttribute('student_no'))
-                    ->whereKeyNot($record->getKey())
-                    ->exists(),
-            );
-
-            if ($taken) {
-                throw ValidationException::withMessages([
-                    'branch_id' => __('platform.branch.identifier_taken', [
-                        'identifier' => (string) $record->getAttribute('student_no'),
-                    ]),
-                ]);
-            }
+        if ($taken) {
+            $this->failIdentifierTaken($record);
         }
     }
 }
