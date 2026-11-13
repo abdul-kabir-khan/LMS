@@ -6,6 +6,7 @@ namespace App\Modules\Platform\Filament\Resources\Users\Schemas;
 
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Rules\AssignableRoles;
+use App\Modules\Platform\Support\RoleHierarchy;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
@@ -15,11 +16,13 @@ class UserForm
 {
     public static function configure(Schema $schema): Schema
     {
-        // Institute-level roles are only grantable by a super administrator. The
-        // options are filtered *and* the ids are validated server-side, so a
+        // Nobody may grant a role that ranks above their own (RoleHierarchy).
+        // The options are filtered *and* the ids are validated server-side, so a
         // tampered payload cannot attach a role the select never offered.
-        $isSuperAdmin = (bool) Auth::user()?->isSuperAdmin();
-        $forbiddenRoles = $isSuperAdmin ? [] : User::INSTITUTE_LEVEL_ROLES;
+        $actor = Auth::user();
+        $grantableRoles = $actor instanceof User
+            ? app(RoleHierarchy::class)->grantableNames($actor)
+            : [];
 
         return $schema
             ->components([
@@ -65,17 +68,14 @@ class UserForm
                     ->relationship(
                         'roles',
                         'name',
-                        modifyQueryUsing: fn ($query) => $query->when(
-                            $forbiddenRoles !== [],
-                            fn ($query) => $query->whereNotIn('name', $forbiddenRoles),
-                        ),
+                        modifyQueryUsing: fn ($query) => $query->whereIn('name', $grantableRoles),
                     )
                     ->multiple()
                     ->preload()
                     ->searchable()
                     ->required()
                     ->visible(fn (): bool => (bool) Auth::user()?->can('platform.role.manage'))
-                    ->rules($forbiddenRoles === [] ? [] : [new AssignableRoles($forbiddenRoles)])
+                    ->rules($grantableRoles === [] ? [] : [new AssignableRoles($grantableRoles)])
                     ->helperText(__('platform.user.roles_hint')),
 
                 TextInput::make('password')

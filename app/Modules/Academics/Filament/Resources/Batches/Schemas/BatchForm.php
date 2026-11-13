@@ -8,11 +8,14 @@ use App\Modules\Academics\Enums\BatchStatus;
 use App\Modules\Academics\Enums\CourseMode;
 use App\Modules\Academics\Rules\CourseInBranch;
 use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Platform\Support\LaunchBranch;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Unique;
 
@@ -29,15 +32,28 @@ class BatchForm
                 Section::make(__('academics.batch.label'))
                     ->columns(2)
                     ->schema([
+                        // A branch admin's branch comes from context; a super
+                        // administrator has none, so they must choose one here.
+                        Select::make('branch_id')
+                            ->label(__('platform.branch.label'))
+                            ->relationship('branch', 'name')
+                            ->searchable()
+                            ->preload()
+                            ->live()
+                            ->visible(fn (): bool => (bool) auth()->user()?->isSuperAdmin())
+                            ->required(fn (): bool => (bool) auth()->user()?->isSuperAdmin())
+                            ->default(fn (): int => app(LaunchBranch::class)->current()->id)
+                            ->helperText(__('platform.branch.choose_hint')),
+
                         Select::make('course_id')
                             ->label(__('academics.batch.course'))
                             ->relationship(
                                 'course',
                                 'name',
-                                // Only this branch's catalog can be scheduled.
-                                modifyQueryUsing: fn ($query) => $query->when(
-                                    app(BranchContext::class)->id(),
-                                    fn ($query, int $branchId) => $query->where('branch_id', $branchId),
+                                // Only the target branch's catalog can be scheduled.
+                                modifyQueryUsing: fn (Builder $query, Get $get) => $query->when(
+                                    $get('branch_id') ?? app(BranchContext::class)->id(),
+                                    fn (Builder $query, int|string $branchId) => $query->where('branch_id', (int) $branchId),
                                 ),
                             )
                             ->searchable()
@@ -45,7 +61,11 @@ class BatchForm
                             ->required()
                             // The options are filtered, but a tampered payload can
                             // post any id; the rule rejects a course outside the branch.
-                            ->rules([CourseInBranch::forCurrentContext()]),
+                            ->rules(fn (Get $get): array => [CourseInBranch::forBranch(
+                                $get('branch_id') !== null
+                                    ? (int) $get('branch_id')
+                                    : app(BranchContext::class)->id(),
+                            )]),
 
                         TextInput::make('code')
                             ->label(__('academics.batch.code'))

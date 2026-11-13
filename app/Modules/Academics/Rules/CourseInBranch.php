@@ -27,6 +27,12 @@ final class CourseInBranch implements ValidationRule
         return new self($branchId === null ? null : (int) $branchId);
     }
 
+    /** For a super administrator, the branch is whatever they selected in the form. */
+    public static function forBranch(?int $branchId): self
+    {
+        return new self($branchId);
+    }
+
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if ($this->branchId === null) {

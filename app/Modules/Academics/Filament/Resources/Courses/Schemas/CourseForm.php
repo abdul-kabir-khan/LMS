@@ -6,6 +6,7 @@ namespace App\Modules\Academics\Filament\Resources\Courses\Schemas;
 
 use App\Modules\Academics\Enums\CourseMode;
 use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Platform\Support\LaunchBranch;
 use App\Support\Money;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -36,6 +37,18 @@ class CourseForm
                             ->searchable()
                             ->preload()
                             ->required(),
+
+                        // A branch admin's branch comes from context; a super
+                        // administrator has none, so they must choose one here.
+                        Select::make('branch_id')
+                            ->label(__('platform.branch.label'))
+                            ->relationship('branch', 'name')
+                            ->searchable()
+                            ->preload()
+                            ->visible(fn (): bool => (bool) auth()->user()?->isSuperAdmin())
+                            ->required(fn (): bool => (bool) auth()->user()?->isSuperAdmin())
+                            ->default(fn (): int => app(LaunchBranch::class)->current()->id)
+                            ->helperText(__('platform.branch.choose_hint')),
 
                         TextInput::make('code')
                             ->label(__('academics.course.code'))

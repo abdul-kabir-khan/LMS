@@ -39,6 +39,24 @@ RBAC with branch scoping. A user has one or more roles; a role has permissions; 
 
 Permission naming: `module.entity.action` — e.g. `finance.invoice.create`, `academics.result.publish`, `platform.audit.view`.
 
+#### Role-grant ceiling
+
+Holding `platform.role.manage` is not enough to grant any role. A role may only be granted by an account whose own highest role ranks at least as high (`App\Modules\Platform\Support\RoleHierarchy`):
+
+| Rank | Roles |
+|---|---|
+| 100 | `super_admin` |
+| 90 | `institute_owner` |
+| 80 | `branch_admin` |
+| 60 | `admission_officer`, `accountant` |
+| 50 | `course_coordinator` |
+| 40 | `support` |
+| 30 | `instructor` |
+| 10 | `student` |
+| 0 | `applicant` |
+
+Equal ranks may be granted, so a branch admin can appoint another branch admin. Anything above the ceiling is rejected server-side on submit, not merely hidden from the role select. Unknown roles rank at 0, so a typo never confers seniority.
+
 ### 3.2 Role Matrix (v1)
 
 `F` = full · `B` = branch-scoped · `R` = read-only · `O` = own records only · `—` = none

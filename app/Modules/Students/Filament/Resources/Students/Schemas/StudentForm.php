@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Students\Filament\Resources\Students\Schemas;
 
+use App\Modules\Platform\Support\LaunchBranch;
 use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
 use Filament\Forms\Components\DatePicker;
@@ -22,6 +23,18 @@ class StudentForm
                 Section::make(__('academics.student.identity'))
                     ->columns(2)
                     ->schema([
+                        // A branch admin's branch comes from context; a super
+                        // administrator has none, so they must choose one here.
+                        Select::make('branch_id')
+                            ->label(__('platform.branch.label'))
+                            ->relationship('branch', 'name')
+                            ->searchable()
+                            ->preload()
+                            ->visible(fn (): bool => (bool) auth()->user()?->isSuperAdmin())
+                            ->required(fn (): bool => (bool) auth()->user()?->isSuperAdmin())
+                            ->default(fn (): int => app(LaunchBranch::class)->current()->id)
+                            ->helperText(__('platform.branch.choose_hint')),
+
                         TextInput::make('first_name')
                             ->label(__('academics.student.first_name'))
                             ->required()

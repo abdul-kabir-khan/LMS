@@ -29,6 +29,7 @@ return [
         'timezone_hint' => 'IANA timezone, e.g. Asia/Karachi.',
         'currency' => 'Currency',
         'is_active' => 'Active',
+        'choose_hint' => 'Super administrators choose which branch this belongs to.',
         'is_active_hint' => 'Inactive branches cannot accept new enrolments.',
         'users_count' => 'Users',
     ],

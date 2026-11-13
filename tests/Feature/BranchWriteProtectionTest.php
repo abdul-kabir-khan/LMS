@@ -18,6 +18,8 @@ use App\Modules\Platform\Models\Setting;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\Settings;
 use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Filament\Resources\Students\Pages\CreateStudent;
+use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -186,6 +188,134 @@ final class BranchWriteProtectionTest extends TestCase
             ->assertHasFormErrors(['roles']);
 
         $this->assertDatabaseMissing('users', ['email' => 'escalation@example.test']);
+    }
+
+    public function test_a_branch_admin_cannot_grant_a_role_above_their_own(): void
+    {
+        $this->actingAs($this->admin);
+
+        $ownerRoleId = Role::findByName('institute_owner')->id;
+
+        Livewire::test(CreateUser::class)
+            ->fillForm([
+                'name' => 'Owner Attempt',
+                'email' => 'owner.attempt@example.test',
+                'status' => 'active',
+                'password' => 'staff-password-123',
+                'roles' => [$ownerRoleId],
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['roles']);
+
+        $this->assertDatabaseMissing('users', ['email' => 'owner.attempt@example.test']);
+    }
+
+    public function test_a_branch_admin_may_grant_a_role_at_their_own_level(): void
+    {
+        $this->actingAs($this->admin);
+
+        $branchAdminRoleId = Role::findByName('branch_admin')->id;
+
+        Livewire::test(CreateUser::class)
+            ->fillForm([
+                'name' => 'Second Branch Admin',
+                'email' => 'second.admin@example.test',
+                'status' => 'active',
+                'password' => 'staff-password-123',
+                'roles' => [$branchAdminRoleId],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $created = User::query()->where('email', 'second.admin@example.test')->firstOrFail();
+
+        $this->assertTrue($created->hasRole('branch_admin'));
+        $this->assertSame($this->alpha->id, $created->branch_id);
+    }
+
+    public function test_a_super_admin_creates_a_course_in_the_branch_they_choose(): void
+    {
+        $superAdmin = $this->userWithRole('super_admin', $this->alpha);
+
+        $this->actingAs($superAdmin);
+        app(BranchContext::class)->set(null);
+
+        $program = Program::factory()->create();
+
+        Livewire::test(CreateCourse::class)
+            ->fillForm([
+                'branch_id' => $this->beta->id,
+                'program_id' => $program->id,
+                'code' => 'SUP-100',
+                'name' => 'Super Admin Course',
+                'slug' => 'super-admin-course',
+                'mode' => CourseMode::Physical->value,
+                'duration_weeks' => 8,
+                'sessions_count' => 16,
+                'fee_total_paisa' => '12000.00',
+                'is_published' => false,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $course = Course::query()->where('code', 'SUP-100')->firstOrFail();
+
+        $this->assertSame($this->beta->id, $course->branch_id, 'An unscoped actor must not create a branchless course.');
+    }
+
+    public function test_a_super_admin_creates_a_batch_in_the_branch_they_choose(): void
+    {
+        $superAdmin = $this->userWithRole('super_admin', $this->alpha);
+
+        $this->actingAs($superAdmin);
+        app(BranchContext::class)->set(null);
+
+        $course = Course::factory()->create(['branch_id' => $this->beta->id]);
+
+        Livewire::test(CreateBatch::class)
+            ->fillForm([
+                'branch_id' => $this->beta->id,
+                'course_id' => $course->id,
+                'code' => 'SUP-B1',
+                'start_date' => now()->addWeek()->toDateString(),
+                'capacity' => 15,
+                'mode' => CourseMode::Physical->value,
+                'status' => BatchStatus::Planned->value,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $batch = Batch::query()->where('code', 'SUP-B1')->firstOrFail();
+
+        $this->assertSame($this->beta->id, $batch->branch_id);
+        $this->assertSame($course->id, $batch->course_id);
+    }
+
+    public function test_a_super_admin_creates_a_student_in_the_branch_they_choose(): void
+    {
+        $superAdmin = $this->userWithRole('super_admin', $this->alpha);
+
+        $this->actingAs($superAdmin);
+        app(BranchContext::class)->set(null);
+
+        Livewire::test(CreateStudent::class)
+            ->fillForm([
+                'branch_id' => $this->beta->id,
+                'first_name' => 'Super',
+                'last_name' => 'Student',
+                'dob' => '2000-01-01',
+                'gender' => 'male',
+                'phone' => '03001112223',
+                'admitted_at' => now()->toDateString(),
+                'status' => 'active',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $student = Student::query()->where('first_name', 'Super')->firstOrFail();
+
+        $this->assertSame($this->beta->id, $student->branch_id);
+        $this->assertStringStartsWith('INS-', $student->student_no);
     }
 
     public function test_a_super_admin_may_grant_the_super_admin_role(): void

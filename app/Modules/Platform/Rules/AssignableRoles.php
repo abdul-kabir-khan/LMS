@@ -9,18 +9,18 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use Spatie\Permission\Models\Role;
 
 /**
- * Rejects roles the actor may not grant.
+ * Rejects roles the actor may not grant (RoleHierarchy).
  *
- * The user form hides institute-level roles from everyone but a super
- * administrator, but hiding is not a control: a tampered payload could still
- * post the super_admin role id, and the relationship select would attach it.
- * This rule checks the ids on the server, accepting either the whole array (one
- * rule on the field) or a single id (a rule applied per selected item).
+ * The user form only offers roles below the actor's ceiling, but hiding an option
+ * is not a control: a tampered payload could still post any role id and the
+ * relationship select would attach it. This rule checks the ids on the server,
+ * accepting either the whole array (one rule on the field) or a single id (a rule
+ * applied per selected item).
  */
 final class AssignableRoles implements ValidationRule
 {
-    /** @param  list<string>  $forbidden */
-    public function __construct(private readonly array $forbidden) {}
+    /** @param  list<string>  $grantable */
+    public function __construct(private readonly array $grantable) {}
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
@@ -45,7 +45,7 @@ final class AssignableRoles implements ValidationRule
         }
 
         foreach ($names as $name) {
-            if (in_array($name, $this->forbidden, true)) {
+            if (! in_array($name, $this->grantable, true)) {
                 $fail(__('platform.user.role_not_allowed'));
 
                 return;
