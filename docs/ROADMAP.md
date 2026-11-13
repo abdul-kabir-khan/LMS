@@ -59,9 +59,20 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 
 ---
 
+## Phase 2.1 — Catalog hardening (0.5 week, added 2026-11-13)
+
+Small gaps found while using the Phase 2 screens. None block Phase 3, all get more expensive once real data exists.
+
+- [ ] Cross-branch HTTP authorization tests: a branch admin requesting another branch's record receives 403/404, not merely an invisible link (follow-up 2)
+- [ ] Room and batch-overlap conflict detection when generating or editing sessions — instructor clashes are rejected, room clashes are not (follow-up 3)
+- [ ] Branch-scoped settings UI, or hide the branch-override concept until a second branch exists (follow-up 13)
+
+---
+
 ## Phase 3 — Admissions and Enrollment (3 weeks)
 
-- [ ] Public site: home, catalog, course detail, contact/FAQ
+- [x] Public catalog: published courses on the home page, `/catalog` listing and a course detail page with fee and syllabus (2026-11-13)
+- [ ] Public site: contact and FAQ pages
 - [ ] Applicant registration with email verification
 - [ ] Application form with document upload and duplicate guard
 - [ ] Application status tracking for applicants
@@ -70,6 +81,10 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 - [ ] Capacity enforcement under concurrency (atomic lock test)
 - [ ] Application → student conversion (idempotent)
 - [ ] Enrollment into a batch with eligibility checks
+- [ ] Price lock: an enrollment records the fee-structure version and payable amount, so a later price change never rewrites an agreed fee (follow-up 1)
+- [ ] Import existing students from Excel/CSV with a dry-run preview, per-row error report and duplicate detection (follow-up 5)
+- [ ] Duplicate student detection on CNIC, phone and name+DOB at creation — warn, do not block, because siblings share phones and addresses (follow-up 7)
+- [ ] Staff invitations: an expiring set-password link instead of an admin choosing the password (follow-up 10)
 - [ ] Seed/demo data for the funnel
 
 **Exit criteria:** a visitor applies, an officer approves, an offer is issued and accepted, and a student with an enrollment is created — end to end, with tests covering duplicate submission, expired offer, full batch, and conversion rerun.
@@ -131,6 +146,9 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 - [ ] Student dashboard, fee statement, attendance detail, results, certificates
 - [ ] Instructor dashboard, rosters, attendance, marks entry
 - [ ] Notification templates (localisation keys) and delivery logging
+- [ ] Guardian notifications: same-day absence alerts and fee reminders to the primary guardian over SMS/WhatsApp (follow-up 8)
+- [ ] Document expiry watch: flag documents expiring within 30 days on the dashboard and by email (follow-up 9)
+- [ ] Operations dashboard: seats sold vs capacity, enrollments per month, expiring documents, fee grace breaches (follow-up 14)
 - [ ] In-app notification centre
 - [ ] PWA manifest, service worker, offline shell
 - [ ] Accessibility pass (WCAG 2.2 AA) on primary flows
@@ -145,6 +163,8 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 - [ ] Performance: index review, N+1 elimination, p95 targets measured and met
 - [ ] Security: ASVS L2 self-assessment, penetration test, findings closed
 - [ ] Backup automation + documented restore rehearsal
+- [ ] Audit log viewer: search by actor, entity and date without SQL (follow-up 6)
+- [ ] Retention and purge jobs implementing `DATA_MODEL.md` §7, never touching ledger, audit or certificate rows (follow-up 12)
 - [ ] Monitoring: uptime, queue depth, outbox dead count, error rate; alerts wired
 - [ ] Seed production reference data (roles, permissions, grade scales, document types, branches)
 - [ ] Moodle production configuration and content migration plan for existing courses
@@ -182,6 +202,29 @@ Ordered by expected value:
 | **M7** | Production launch | end of Phase 8 |
 
 Total to launch: **~21–22 working weeks** with one developer. The critical path is Phase 3 → 4 → 5; Phases 6 and 7 can partially overlap with Phase 5 if a second pair of hands is available.
+
+## Candidate Follow-ups (ranked 2026-11-13)
+
+Ideas raised while reviewing Phase 2. Scheduled into the phases above where they fit; the rest stay here as candidates. Ranking is by operational value, not effort.
+
+| # | Follow-up | Why it matters | Scheduled |
+|---|---|---|---|
+| 1 | Price lock at enrollment | Without it, a catalog price change silently rewrites what existing students owe | Phase 3 |
+| 2 | Cross-branch HTTP authorization tests | Proves branch scoping is enforced, not just filtered from lists | Phase 2.1 |
+| 3 | Room / batch-overlap clash detection | A double-booked room is a daily, visible failure that erodes staff trust | Phase 2.1 |
+| 4 | Admissions funnel end to end | The reason the product exists; every later phase depends on it | Phase 3 |
+| 5 | Excel/CSV import of existing students | The most common reason this kind of system is abandoned in month two | Phase 3 |
+| 6 | Audit log viewer | Auditing has written every change since Phase 1; nobody can read it without SQL | Phase 8 |
+| 7 | Duplicate student detection | Two records per person later breaks fees, attendance and certificates | Phase 3 |
+| 8 | Guardian notifications | The feature institutes actually mean by "a system": parents hear the same day | Phase 7 |
+| 9 | Document expiry watch | Turns a stored expiry date into a service instead of dead data | Phase 7 |
+| 10 | Staff invitations | Stops an admin knowing every staff password | Phase 3 |
+| 11 | Backup restore rehearsal | An untested backup is a hope, not a backup | Phase 8 (existing item) |
+| 12 | Retention and purge jobs | `DATA_MODEL.md` §7 promises retention that nothing enforces yet | Phase 8 |
+| 13 | Branch-scoped settings UI | Admins will assume a global change was branch-local | Phase 2.1 |
+| 14 | Operations dashboard | Makes capacity and enrollment trends visible to the people running the branch | Phase 7 |
+
+Deliberately not scheduled: a native mobile app (ADR-014 covers it with the PWA) and Moodle integration (Phase 5 needs real enrollments and fees first).
 
 ## Sequencing Risks
 
