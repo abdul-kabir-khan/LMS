@@ -96,13 +96,40 @@ final class BranchMoveService
 
                 $locked->update(['branch_id' => $targetBranchId]);
             });
-        } catch (UniqueConstraintViolationException) {
-            // A row created after the guard (a concurrent insert, or a trashed
-            // record whose identifier the guard cannot see) still holds the unique
-            // index. The caller gets the same message as a detected collision
-            // instead of a 500.
+        } catch (UniqueConstraintViolationException $exception) {
+            $index = $exception->index;
+
+            $expected = self::identifierIndexNames($record::class);
+
+            // Re-throw unknown constraint names so a different unique violation
+            // cannot be silently swallowed.
+            if ($expected === [] || ! in_array($index, $expected, true)) {
+                throw $exception;
+            }
+
+            // An identifier index collided after the guard. Since the guard is
+            // limited to the target branch, a concurrent insert or a soft-deleted
+            // row whose identifier the guard cannot see is still the only remaining
+            // explanation; surface it as the identifier_taken validation error.
             $this->failIdentifierTaken($record);
         }
+    }
+
+    /**
+     * Identifier-unique index names kept by this service, keyed by the record
+     * class the move touches. Anything absent from here is treated as unknown and
+     * re-thrown.
+     *
+     * @return non-empty-array<string>
+     */
+    private static function identifierIndexNames(string $className): array
+    {
+        return match ($className) {
+            Course::class => ['courses_branch_code_idx_unique', 'courses_branch_slug_idx_unique'],
+            Batch::class => ['batches_branch_code_idx_unique'],
+            Student::class => ['students_branch_student_no_idx_unique'],
+            default => [],
+        };
     }
 
     private function failIdentifierTaken(Model $record): never

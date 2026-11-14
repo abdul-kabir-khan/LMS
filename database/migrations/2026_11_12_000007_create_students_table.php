@@ -36,7 +36,7 @@ return new class extends Migration
             $table->timestamps();
             $table->softDeletes();
 
-            $table->unique(['branch_id', 'student_no']);
+            $table->unique(['branch_id', 'student_no'], 'students_branch_student_no_idx_unique');
             $table->index(['branch_id', 'status']);
             $table->index(['last_name', 'first_name']);
             $table->index('phone');

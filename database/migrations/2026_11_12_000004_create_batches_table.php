@@ -30,7 +30,7 @@ return new class extends Migration
             $table->timestamps();
             $table->softDeletes();
 
-            $table->unique(['branch_id', 'code']);
+            $table->unique(['branch_id', 'code'], 'batches_branch_code_idx_unique');
             $table->index(['course_id', 'status']);
             $table->index(['branch_id', 'status']);
         });

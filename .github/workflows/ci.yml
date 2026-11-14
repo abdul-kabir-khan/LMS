@@ -174,16 +174,25 @@ jobs:
           jq -e '.checks.redis.ok and .checks.redis.detail == "PONG"' /tmp/health.json
           jq -e '.checks.storage.ok and .checks.storage.detail == "s3"' /tmp/health.json
 
-      # SQLite ignores lockForUpdate, so the row-lock test skips itself there. It
-      # runs here, on the real Postgres service, and rebuilds the schema itself.
+      # The sqlite unit suite fakes the dialect. The full suite against the real
+      # Postgres service here catches dialect differences (JSON, case sensitivity,
+      # interval/date arithmetic, unique constraint names) that sqlite can never
+      # surface, so sqlite-clean and postgres-clean are separate assertions.
+      - name: Run the full suite against Postgres
+        run: |
+          ./vendor/bin/phpunit --fail-on-skipped
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: ims
+          DB_USERNAME: ims
+          DB_PASSWORD: secret
+
+      # The guard-window lock tests skip themselves on sqlite, so they need the
+      # only real Postgres they can reach. Fail if they skip instead.
       - name: Branch move concurrency (Postgres only)
         run: |
-          DB_CONNECTION=pgsql \
-          DB_HOST=127.0.0.1 \
-          DB_PORT=5432 \
-          DB_DATABASE=ims \
-          DB_USERNAME=ims \
-          DB_PASSWORD=secret \
           ./vendor/bin/phpunit --filter=BranchMoveConcurrencyTest --fail-on-skipped
 
   assets:

@@ -378,7 +378,7 @@ final class BranchMoveTest extends TestCase
         app(BranchMoveService::class)->move($moving, $this->beta);
     }
 
-    public function test_a_unique_index_collision_surfaces_as_a_validation_error(): void
+    public function test_a_unique_index_collision_on_an_identifier_index_surfaces_as_the_validation_error(): void
     {
         $course = Course::factory()->create([
             'branch_id' => $this->alpha->id,
