@@ -37,6 +37,7 @@ return [
         'move_unsupported' => 'This kind of record cannot be moved between branches.',
         'moved' => 'Moved to :branch.',
         'same_branch' => 'The record already belongs to that branch.',
+        'trashed' => 'Deleted records cannot be moved between branches.',
         'has_batches' => 'This course still has batches. Move it together with them, or close them first.',
         'batches_have_enrollments' => 'One of this course’s batches has enrolments, so the course cannot be moved with them.',
         'move_with_batches' => 'Move the course’s batches too',

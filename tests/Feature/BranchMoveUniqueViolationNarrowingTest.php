@@ -13,17 +13,19 @@ use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /**
- * Postgres-only integration tests for the narrowed unique-violation catch in
- * BranchMoveService.
+ * Tests the unique-violation mapping in BranchMoveService.
  *
- * On Postgres the migration-created unique index names are stable; the catch
- * maps only those to the friendly identifier_taken validation error, so the same
- * collision that used to be a 500 now surfaces as a validation error.
+ * The collision is deliberately produced by a soft-deleted row: it still occupies
+ * the unique index while the guard cannot see it, so the move reaches the database
+ * and the catch has to recognise the violation.
+ *
+ * Postgres reports the constraint name; SQLite reports only the columns, which the
+ * service also understands, so this runs in the fast sqlite suite as well as the
+ * Postgres job.
  */
 final class BranchMoveUniqueViolationNarrowingTest extends TestCase
 {
@@ -38,10 +40,6 @@ final class BranchMoveUniqueViolationNarrowingTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-
-        if (DB::connection()->getDriverName() !== 'pgsql') {
-            $this->markTestSkipped('Restricted to Postgres unique index names.');
-        }
 
         config()->set('institute.require_mfa', false);
 

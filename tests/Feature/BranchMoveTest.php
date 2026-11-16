@@ -20,7 +20,6 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -379,15 +378,64 @@ final class BranchMoveTest extends TestCase
         app(BranchMoveService::class)->move($moving, $this->beta);
     }
 
-    public function test_a_unique_index_collision_on_an_identifier_index_surfaces_as_the_validation_error(): void
+    public function test_a_trashed_course_cannot_be_moved(): void
     {
-        // The mapping keys off the database's reported constraint name. SQLite does
-        // not report one (Laravel sets `$exception->index` only on Postgres/MySQL),
-        // so this path can only be exercised against a database that names indexes.
-        if (DB::connection()->getDriverName() !== 'pgsql') {
-            $this->markTestSkipped('Constraint names are only reported by Postgres/MySQL.');
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+        $course->delete();
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        $trashed = Course::withTrashed()->findOrFail($course->id);
+
+        try {
+            app(BranchMoveService::class)->move($trashed, $this->beta);
+            $this->fail('A trashed course should not be movable.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                __('platform.branch.trashed'),
+                $exception->errors()['branch_id'][0] ?? null,
+            );
         }
 
+        $this->assertSame($this->alpha->id, $trashed->fresh()?->branch_id ?? $this->alpha->id);
+    }
+
+    public function test_a_trashed_batch_cannot_be_moved(): void
+    {
+        $batch = Batch::factory()->create([
+            'course_id' => Course::factory()->create(['branch_id' => $this->alpha->id])->id,
+            'branch_id' => $this->alpha->id,
+        ]);
+        $batch->delete();
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        $trashed = Batch::withTrashed()->findOrFail($batch->id);
+
+        $this->expectException(ValidationException::class);
+
+        app(BranchMoveService::class)->move($trashed, $this->beta);
+    }
+
+    public function test_a_trashed_student_cannot_be_moved(): void
+    {
+        $student = Student::factory()->create(['branch_id' => $this->alpha->id]);
+        $student->delete();
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        $trashed = Student::withTrashed()->findOrFail($student->id);
+
+        $this->expectException(ValidationException::class);
+
+        app(BranchMoveService::class)->move($trashed, $this->beta);
+    }
+
+    public function test_a_unique_index_collision_on_an_identifier_index_surfaces_as_the_validation_error(): void
+    {
         $course = Course::factory()->create([
             'branch_id' => $this->alpha->id,
             'code' => 'DUP-1',

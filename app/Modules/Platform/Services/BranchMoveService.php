@@ -76,6 +76,18 @@ final class BranchMoveService
             DB::transaction(function () use ($record, $targetBranchId, $includeBatches): void {
                 $locked = $this->lock($record);
 
+                // A trashed record is institutional history, not something staff can
+                // see or act on; moving it would change ownership of data nobody can
+                // reach. Its identifiers stay reserved (the unique indexes still
+                // cover soft-deleted rows), so a live record cannot take them either.
+                if (($locked instanceof Course || $locked instanceof Batch || $locked instanceof Student)
+                    && $locked->trashed()
+                ) {
+                    throw ValidationException::withMessages([
+                        'branch_id' => __('platform.branch.trashed'),
+                    ]);
+                }
+
                 // The check above ran against the caller's copy. A concurrent move
                 // may already have landed the record on the target, and this is the
                 // authoritative reading: refuse it rather than quietly re-applying
@@ -97,13 +109,9 @@ final class BranchMoveService
                 $locked->update(['branch_id' => $targetBranchId]);
             });
         } catch (UniqueConstraintViolationException $exception) {
-            $index = $exception->index;
-
-            $expected = self::identifierIndexNames($record::class);
-
-            // Re-throw unknown constraint names so a different unique violation
-            // cannot be silently swallowed.
-            if ($expected === [] || ! in_array($index, $expected, true)) {
+            // Re-throw unknown constraints so a different unique violation cannot be
+            // silently swallowed.
+            if (! self::violatesIdentifierIndex($exception, $record::class)) {
                 throw $exception;
             }
 
@@ -130,6 +138,56 @@ final class BranchMoveService
             Student::class => ['students_branch_student_no_idx_unique'],
             default => [],
         };
+    }
+
+    /**
+     * Identifier columns behind those indexes, for drivers that do not report the
+     * constraint name (SQLite names its indexes itself and Laravel leaves the
+     * parsed index empty there).
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private static function identifierIndexColumns(string $className): array
+    {
+        return match ($className) {
+            Course::class => [['branch_id', 'code'], ['branch_id', 'slug']],
+            Batch::class => [['branch_id', 'code']],
+            Student::class => [['branch_id', 'student_no']],
+            default => [],
+        };
+    }
+
+    private static function violatesIdentifierIndex(UniqueConstraintViolationException $exception, string $className): bool
+    {
+        $indexNames = self::identifierIndexNames($className);
+        $expectedColumns = self::identifierIndexColumns($className);
+
+        if ($indexNames === [] || $expectedColumns === []) {
+            return false;
+        }
+
+        if ($exception->index !== null) {
+            return in_array($exception->index, $indexNames, true);
+        }
+
+        // SQLite populates the columns instead of an index name.
+        $columns = $exception->columns;
+
+        if ($columns === []) {
+            return false;
+        }
+
+        sort($columns);
+
+        foreach ($expectedColumns as $expected) {
+            sort($expected);
+
+            if ($columns === $expected) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function failIdentifierTaken(Model $record): never
