@@ -9,6 +9,7 @@ use App\Modules\Academics\Models\Course;
 use App\Modules\Platform\Services\BranchMoveService;
 use App\Modules\Students\Models\Student;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -26,6 +27,17 @@ use Tests\TestCase;
  */
 final class BranchMoveIdentifierIndexesTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // The check is about the migrated schema, not about who ran the migrations
+        // first: a database that has never been migrated gets migrated here.
+        if (DB::connection()->getDriverName() === 'pgsql' && ! Schema::hasTable('courses')) {
+            $this->artisan('migrate', ['--force' => true]);
+        }
+    }
+
     /**
      * @return array<string, array{0: class-string, 1: string, 2: array<string>}>
      */

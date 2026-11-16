@@ -34,6 +34,13 @@ use Illuminate\Validation\ValidationException;
 final class BranchMoveService
 {
     /**
+     * A deadlock (Postgres 40P01) means two moves took the same rows in different
+     * orders. Re-running the whole move re-reads the state and normally succeeds,
+     * which is a far better answer than a 500 for a transient scheduling accident.
+     */
+    private const TRANSACTION_ATTEMPTS = 5;
+
+    /**
      * @param  bool  $includeBatches  move a course's batches with it
      *
      * @throws ValidationException when the move would break or collide
@@ -107,7 +114,7 @@ final class BranchMoveService
                 }
 
                 $locked->update(['branch_id' => $targetBranchId]);
-            });
+            }, self::TRANSACTION_ATTEMPTS);
         } catch (UniqueConstraintViolationException $exception) {
             // Re-throw unknown constraints so a different unique violation cannot be
             // silently swallowed.
@@ -222,8 +229,11 @@ final class BranchMoveService
     {
         return Batch::withoutBranchScope(
             // @allow-cross-branch: locking the dependants that move with the course
+            // A stable order means two courses that share no batches still take
+            // their locks in the same direction, so they queue instead of deadlocking.
             fn (): Collection => Batch::query()
                 ->where('course_id', $course->getKey())
+                ->orderBy('id')
                 ->lockForUpdate()
                 ->get(),
         );

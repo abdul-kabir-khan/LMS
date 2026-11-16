@@ -19,7 +19,9 @@ use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -376,6 +378,67 @@ final class BranchMoveTest extends TestCase
         $this->expectException(ValidationException::class);
 
         app(BranchMoveService::class)->move($moving, $this->beta);
+    }
+
+    public function test_a_course_move_locks_its_batches_in_ascending_id_order(): void
+    {
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+        $first = Batch::factory()->create([
+            'course_id' => $course->id,
+            'branch_id' => $this->alpha->id,
+            'code' => 'ORD-1',
+        ]);
+        $second = Batch::factory()->create([
+            'course_id' => $course->id,
+            'branch_id' => $this->alpha->id,
+            'code' => 'ORD-2',
+        ]);
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        $lockSql = $this->captureSql(
+            fn () => app(BranchMoveService::class)->move($course, $this->beta, true),
+            'from "batches"',
+        );
+
+        $this->assertNotNull($lockSql, 'No query locking the batches was issued.');
+        $this->assertMatchesRegularExpression(
+            '/order by "id" asc/',
+            (string) $lockSql,
+            'The batch lock query must order by id so concurrent moves cannot deadlock.',
+        );
+
+        $this->assertSame($this->beta->id, $first->fresh()->branch_id);
+        $this->assertSame($this->beta->id, $second->fresh()->branch_id);
+    }
+
+    /**
+     * Runs the move while recording the first query that mentions $needle.
+     */
+    private function captureSql(\Closure $run, string $needle): ?string
+    {
+        $connection = DB::connection();
+        $dispatcher = $connection->getEventDispatcher();
+        $captured = null;
+
+        $connection->listen(function (QueryExecuted $query) use (&$captured, $needle): void {
+            if ($captured === null && str_contains(strtolower($query->sql), $needle)) {
+                $captured = $query->sql;
+            }
+        });
+
+        try {
+            $run();
+        } finally {
+            $connection->unsetEventDispatcher();
+
+            if ($dispatcher !== null) {
+                $connection->setEventDispatcher($dispatcher);
+            }
+        }
+
+        return $captured;
     }
 
     public function test_a_trashed_course_cannot_be_moved(): void
