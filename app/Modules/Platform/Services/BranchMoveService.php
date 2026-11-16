@@ -34,9 +34,9 @@ use Illuminate\Validation\ValidationException;
 final class BranchMoveService
 {
     /**
-     * A deadlock (Postgres 40P01) means two moves took the same rows in different
-     * orders. Re-running the whole move re-reads the state and normally succeeds,
-     * which is a far better answer than a 500 for a transient scheduling accident.
+     * Replay the move on a concurrency error (Postgres 40P01 deadlock, 40001
+     * serialization failure): the move is safe to run again from scratch, and a
+     * transient lock conflict should not reach staff as a 500.
      */
     private const TRANSACTION_ATTEMPTS = 5;
 
@@ -229,8 +229,9 @@ final class BranchMoveService
     {
         return Batch::withoutBranchScope(
             // @allow-cross-branch: locking the dependants that move with the course
-            // A stable order means two courses that share no batches still take
-            // their locks in the same direction, so they queue instead of deadlocking.
+            // Deterministic lock order. A batch belongs to one course and the course
+            // row is locked first, so no two moves can overlap here today; ordering
+            // keeps the sequence predictable if a move ever spans several courses.
             fn (): Collection => Batch::query()
                 ->where('course_id', $course->getKey())
                 ->orderBy('id')

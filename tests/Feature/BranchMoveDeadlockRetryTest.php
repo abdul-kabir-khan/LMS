@@ -56,10 +56,9 @@ final class BranchMoveDeadlockRetryTest extends TestCase
 
         $connection = DB::connection();
         $dispatcher = $connection->getEventDispatcher();
-        $failures = 0;
-        $attempts = 0;
+        $lockQueries = 0;
 
-        $connection->listen(function (QueryExecuted $query) use (&$failures, &$attempts): void {
+        $connection->listen(function (QueryExecuted $query) use (&$lockQueries): void {
             $sql = strtolower($query->sql);
 
             // The lock query only; the guard's collision check also reads batches.
@@ -67,13 +66,9 @@ final class BranchMoveDeadlockRetryTest extends TestCase
                 return;
             }
 
-            $attempts++;
-
-            if ($failures > 0) {
+            if (++$lockQueries > 1) {
                 return;
             }
-
-            $failures++;
 
             // Exactly what Postgres raises when two transactions cross their locks.
             throw new QueryException(
@@ -94,8 +89,7 @@ final class BranchMoveDeadlockRetryTest extends TestCase
             }
         }
 
-        $this->assertSame(1, $failures, 'The simulated deadlock never fired.');
-        $this->assertSame(2, $attempts, 'The move was not retried after the deadlock.');
+        $this->assertSame(2, $lockQueries, 'The move was not retried after the deadlock.');
         $this->assertSame($beta->id, $course->fresh()->branch_id);
         $this->assertSame($beta->id, $batch->fresh()->branch_id);
     }
