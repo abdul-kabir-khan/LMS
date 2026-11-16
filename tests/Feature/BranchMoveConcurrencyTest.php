@@ -95,6 +95,25 @@ final class BranchMoveConcurrencyTest extends TestCase
         );
     }
 
+    public function test_a_student_move_holds_its_row_locked_through_the_guard(): void
+    {
+        [$batch, $student, $alpha, $beta] = $this->fixtures();
+
+        $result = $this->moveWhileProbing(
+            $student,
+            $beta,
+            includeBatches: false,
+            enrolment: $this->enrolment($batch, $student, $alpha),
+        );
+
+        $this->assertTrue($result['attempted'], 'The guard never counted enrolments, so nothing was observed.');
+        $this->assertSame(
+            '55P03',
+            $result['outcome'],
+            'The student row was not locked: the concurrent insert succeeded instead of timing out.',
+        );
+    }
+
     /** @return array{Batch, Student, Branch, Branch} */
     private function fixtures(): array
     {
