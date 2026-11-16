@@ -20,6 +20,7 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -380,6 +381,13 @@ final class BranchMoveTest extends TestCase
 
     public function test_a_unique_index_collision_on_an_identifier_index_surfaces_as_the_validation_error(): void
     {
+        // The mapping keys off the database's reported constraint name. SQLite does
+        // not report one (Laravel sets `$exception->index` only on Postgres/MySQL),
+        // so this path can only be exercised against a database that names indexes.
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('Constraint names are only reported by Postgres/MySQL.');
+        }
+
         $course = Course::factory()->create([
             'branch_id' => $this->alpha->id,
             'code' => 'DUP-1',
