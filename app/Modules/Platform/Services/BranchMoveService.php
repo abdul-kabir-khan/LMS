@@ -11,8 +11,12 @@ use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector as ConcurrencyErrorDetectorContract;
+use Illuminate\Database\ConcurrencyErrorDetector;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -127,6 +131,18 @@ final class BranchMoveService
             // row whose identifier the guard cannot see is still the only remaining
             // explanation; surface it as the identifier_taken validation error.
             $this->failIdentifierTaken($record);
+        } catch (DeadlockException|QueryException $exception) {
+            // Two cases reach here rather than being retried: the move was called
+            // inside a caller's own transaction, where Laravel cannot know how much
+            // of the outer work to undo, or every retry lost. Neither is the user's
+            // fault and neither should read as a server error.
+            if (! $this->isConcurrencyFailure($exception)) {
+                throw $exception;
+            }
+
+            throw ValidationException::withMessages([
+                'branch_id' => __('platform.branch.concurrent_move'),
+            ]);
         }
     }
 
@@ -195,6 +211,20 @@ final class BranchMoveService
         }
 
         return false;
+    }
+
+    private function isConcurrencyFailure(\Throwable $exception): bool
+    {
+        if ($exception instanceof DeadlockException) {
+            return true;
+        }
+
+        /** @var ConcurrencyErrorDetectorContract $detector */
+        $detector = app()->bound(ConcurrencyErrorDetectorContract::class)
+            ? app(ConcurrencyErrorDetectorContract::class)
+            : new ConcurrencyErrorDetector;
+
+        return $detector->causedByConcurrencyError($exception);
     }
 
     private function failIdentifierTaken(Model $record): never

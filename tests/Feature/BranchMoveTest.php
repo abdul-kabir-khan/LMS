@@ -20,6 +20,7 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -411,6 +412,61 @@ final class BranchMoveTest extends TestCase
 
         $this->assertSame($this->beta->id, $first->fresh()->branch_id);
         $this->assertSame($this->beta->id, $second->fresh()->branch_id);
+    }
+
+    public function test_a_deadlock_inside_a_caller_transaction_is_a_retryable_validation_error(): void
+    {
+        $course = Course::factory()->create(['branch_id' => $this->alpha->id]);
+        $batch = Batch::factory()->create([
+            'course_id' => $course->id,
+            'branch_id' => $this->alpha->id,
+            'code' => 'NEST-1',
+        ]);
+
+        $this->actingAs($this->superAdmin);
+        app(BranchContext::class)->set(null);
+
+        // RefreshDatabase already wraps this test in a transaction, so the move is
+        // nested and Laravel refuses to retry it.
+        $connection = DB::connection();
+        $dispatcher = $connection->getEventDispatcher();
+        $thrown = false;
+
+        $connection->listen(function (QueryExecuted $query) use (&$thrown): void {
+            $sql = strtolower($query->sql);
+
+            if ($thrown || ! str_contains($sql, 'from "batches"') || ! str_contains($sql, 'course_id')) {
+                return;
+            }
+
+            $thrown = true;
+
+            throw new QueryException(
+                $query->connectionName,
+                $query->sql,
+                $query->bindings,
+                new \PDOException('SQLSTATE[40P01]: deadlock detected'),
+            );
+        });
+
+        try {
+            app(BranchMoveService::class)->move($course, $this->beta, true);
+            $this->fail('A deadlock in a nested transaction should not escape as an exception.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                __('platform.branch.concurrent_move'),
+                $exception->errors()['branch_id'][0] ?? null,
+            );
+        } finally {
+            $connection->unsetEventDispatcher();
+
+            if ($dispatcher !== null) {
+                $connection->setEventDispatcher($dispatcher);
+            }
+        }
+
+        $this->assertSame($this->alpha->id, $course->fresh()->branch_id);
+        $this->assertSame($this->alpha->id, $batch->fresh()->branch_id);
     }
 
     /**

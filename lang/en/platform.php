@@ -38,6 +38,7 @@ return [
         'moved' => 'Moved to :branch.',
         'same_branch' => 'The record already belongs to that branch.',
         'trashed' => 'Deleted records cannot be moved between branches.',
+        'concurrent_move' => 'Another change overlapped this move, so nothing was moved. Please try again.',
         'has_batches' => 'This course still has batches. Move it together with them, or close them first.',
         'batches_have_enrollments' => 'One of this course’s batches has enrolments, so the course cannot be moved with them.',
         'move_with_batches' => 'Move the course’s batches too',
