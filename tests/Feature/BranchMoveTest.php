@@ -398,7 +398,7 @@ final class BranchMoveTest extends TestCase
             );
         }
 
-        $this->assertSame($this->alpha->id, $trashed->fresh()?->branch_id ?? $this->alpha->id);
+        $this->assertSame($this->alpha->id, Course::withTrashed()->findOrFail($course->id)->branch_id);
     }
 
     public function test_a_trashed_batch_cannot_be_moved(): void
@@ -414,9 +414,17 @@ final class BranchMoveTest extends TestCase
 
         $trashed = Batch::withTrashed()->findOrFail($batch->id);
 
-        $this->expectException(ValidationException::class);
+        try {
+            app(BranchMoveService::class)->move($trashed, $this->beta);
+            $this->fail('A trashed batch should not be movable.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                __('platform.branch.trashed'),
+                $exception->errors()['branch_id'][0] ?? null,
+            );
+        }
 
-        app(BranchMoveService::class)->move($trashed, $this->beta);
+        $this->assertSame($this->alpha->id, Batch::withTrashed()->findOrFail($batch->id)->branch_id);
     }
 
     public function test_a_trashed_student_cannot_be_moved(): void
@@ -429,9 +437,17 @@ final class BranchMoveTest extends TestCase
 
         $trashed = Student::withTrashed()->findOrFail($student->id);
 
-        $this->expectException(ValidationException::class);
+        try {
+            app(BranchMoveService::class)->move($trashed, $this->beta);
+            $this->fail('A trashed student should not be movable.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                __('platform.branch.trashed'),
+                $exception->errors()['branch_id'][0] ?? null,
+            );
+        }
 
-        app(BranchMoveService::class)->move($trashed, $this->beta);
+        $this->assertSame($this->alpha->id, Student::withTrashed()->findOrFail($student->id)->branch_id);
     }
 
     public function test_a_unique_index_collision_on_an_identifier_index_surfaces_as_the_validation_error(): void
