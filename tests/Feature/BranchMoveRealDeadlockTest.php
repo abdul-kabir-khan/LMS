@@ -18,15 +18,17 @@ use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 /**
- * A genuine deadlock, produced by two real Postgres sessions rather than an
- * injected exception: the second session holds the batch with the higher id and
- * then asks for the lower one, while the move takes them in ascending order.
+ * One deadlock path: a genuine 40P01 raised by two real Postgres sessions instead
+ * of an injected exception. The second session holds the higher-id batch and then
+ * asks for the lower one, while the move takes them in ascending order.
  *
- * The victim is deterministic. Each backend detects deadlocks after its own
- * `deadlock_timeout`, and only the detecting backend aborts. The move's session
- * runs with a 200ms timeout and the second session with 30s, so the move always
- * loses and its retry is the code under test. Without the retry the move would
- * surface a 40P01.
+ * The move's session uses a 200ms `deadlock_timeout` and the second session 30s, so
+ * the move is expected to be the victim and to carry on through its retry; without
+ * the retry it would surface a 40P01. Postgres may still abort either backend, so
+ * the assertions accept both outcomes and hold the same contract in each: the move
+ * completes and staff never see a 500. The retry-exhaustion path (every attempt
+ * lost) is injected in BranchMoveDeadlockRetryTest, and the nested-transaction path
+ * in BranchMoveTest.
  *
  * Runs only against Postgres: it needs real row locks and a second process.
  */

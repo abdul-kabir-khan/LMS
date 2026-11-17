@@ -19,18 +19,24 @@ use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 /**
- * A deadlock must not let staff down with a 500: the move replays itself, and when
- * it cannot be replayed — a nested transaction, or a deadlock that survives every
- * attempt — it becomes a retryable validation error instead.
+ * The deadlock contract, path by path. This file owns two of them:
  *
- * The real two-session 40P01 lives in BranchMoveRealDeadlockTest; this file proves
- * the give-up path, which is the one no real deadlock would reliably reproduce.
+ * 1. A move with no contention is untouched by the retry wrapper.
+ * 2. A deadlock that loses every attempt becomes a retryable validation error
+ *    (`platform.branch.concurrent_move`) with nothing half-moved. No real deadlock
+ *    reproduces exhaustion reliably, so the 40P01 is injected on each attempt.
+ *
+ * The other two paths are proved elsewhere, because each needs a different fixture:
+ * a deadlock the move survives by retrying is proved against two real Postgres
+ * sessions in BranchMoveRealDeadlockTest, and a deadlock inside a caller's own
+ * transaction — where Laravel will not replay — is proved in
+ * BranchMoveTest::test_a_deadlock_inside_a_caller_transaction_is_a_retryable_validation_error.
  */
 final class BranchMoveDeadlockRetryTest extends TestCase
 {
     use DatabaseMigrations;
 
-    public function test_the_deadlock_retry_and_nested_paths_are_proved_elsewhere(): void
+    public function test_a_course_move_without_contention_is_unaffected_by_the_retry_wrapper(): void
     {
         $this->seed(RolesAndPermissionsSeeder::class);
 
