@@ -75,13 +75,12 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Public catalog: published courses on the home page, `/catalog` listing and a course detail page with fee and syllabus (2026-11-13)
 - [ ] Public site: contact and FAQ pages
 - [x] Applicant registration with email verification — `/apply`, `/apply/login`, `/apply/status`, signed verification links and resend (2026-11-13)
-- [ ] Application form with document upload and duplicate guard
+- [x] Application form with document upload and duplicate guard (2026-11-18)
 - [ ] Application status tracking for applicants
 - [ ] Admissions review queue, decision with reason codes, notifications
 - [ ] Offers with seat hold and expiry job
 - [ ] Capacity enforcement under concurrency (atomic lock test)
 - [ ] Application → student conversion (idempotent)
-- [ ] Enrollment into a batch with eligibility checks
 - [ ] Price lock: an enrollment records the fee-structure version and payable amount, so a later price change never rewrites an agreed fee (follow-up 1)
 - [ ] Import existing students from Excel/CSV with a dry-run preview, per-row error report and duplicate detection (follow-up 5)
 - [ ] Duplicate student detection on CNIC, phone and name+DOB at creation — warn, do not block, because siblings share phones and addresses (follow-up 7)

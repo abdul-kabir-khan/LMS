@@ -17,7 +17,9 @@ A student should never need to know which subsystem serves a feature.
 | LMS selected | **Moodle 5.3 LTS** — ADR-001 |
 | IMS technology stack | **Laravel 13 / PHP 8.4 / PostgreSQL 16 / Redis** — ADR-002 |
 | Phase 1 — engineering foundation | **Built and verified** (2026-11-12) — manual MFA sign-in walkthrough and first CI run outstanding |
-| Implementation | **In progress** — Phase 2: academic catalog (programs, courses, fee structures) landed; batches and students next |
+| Phase 2 — catalog, batches and students | **Built and verified** (2026-11-13) |
+| Phase 2.1 — catalog hardening | **Mostly done** — room and batch-overlap clash detection outstanding |
+| Implementation | **In progress** — Phase 3: public catalog, applicant accounts and the application form with documents landed; admissions review queue next |
 
 Architecture and technology decisions are recorded in `docs/DECISIONS.md`. Treat them as binding until superseded by a new ADR.
 
