@@ -148,26 +148,12 @@ final class BranchMoveLockOrderTest extends TestCase
 
     public function test_a_lock_that_names_its_rows_by_id_list_has_every_id_read(): void
     {
-        $course = Course::factory()->create([
-            'branch_id' => $this->alpha->id,
-            'code' => 'LOCK-IN',
-            'slug' => 'lock-in',
-        ]);
+        $ids = [(int) $this->alpha->getKey(), (int) $this->beta->getKey()];
 
-        $ids = [];
-
-        for ($index = 1; $index <= 3; $index++) {
-            $ids[] = (int) Batch::factory()->create([
-                'course_id' => $course->id,
-                'branch_id' => $this->alpha->id,
-                'code' => 'LOCK-IN-B'.$index,
-            ])->getKey();
-        }
-
-        // The shape a lock would take if a move ever claimed several rows of one
-        // table at once: a real FOR UPDATE over an "id in (...)" list.
+        // The branches from setUp are enough: this case is about the statement the
+        // reader sees, not about moving anything.
         $locks = $this->recordQueries(function () use ($ids): void {
-            DB::table('batches')
+            DB::table('plt_branches')
                 ->whereIn('id', $ids)
                 ->orderBy('id')
                 ->lockForUpdate()
