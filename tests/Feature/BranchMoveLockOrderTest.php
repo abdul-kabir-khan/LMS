@@ -29,8 +29,10 @@ use Tests\TestCase;
  * This test records the row locks one real move takes and fails when their
  * sequence is not the one declared in LOCK_PLAN, or when a lock that can cover
  * more than one row has no ordering. Only bindings for the locked id column are
- * read, so an unrelated branch_id (or course_id) predicate in the same statement
- * cannot break the ascending check.
+ * read — an "id = ?" predicate or an "id in (...)" list — so an unrelated
+ * branch_id (or course_id) predicate in the same statement cannot break the
+ * ascending check. The id-list shape is exercised by a FOR UPDATE of its own, so
+ * the reader cannot quietly see nothing and let that check pass unproven.
  *
  * Postgres-only: SQLite compiles "for update" away, so there are no row locks to
  * observe there.
@@ -144,6 +146,43 @@ final class BranchMoveLockOrderTest extends TestCase
         );
     }
 
+    public function test_a_lock_that_names_its_rows_by_id_list_has_every_id_read(): void
+    {
+        $course = Course::factory()->create([
+            'branch_id' => $this->alpha->id,
+            'code' => 'LOCK-IN',
+            'slug' => 'lock-in',
+        ]);
+
+        $ids = [];
+
+        for ($index = 1; $index <= 3; $index++) {
+            $ids[] = (int) Batch::factory()->create([
+                'course_id' => $course->id,
+                'branch_id' => $this->alpha->id,
+                'code' => 'LOCK-IN-B'.$index,
+            ])->getKey();
+        }
+
+        // The shape a lock would take if a move ever claimed several rows of one
+        // table at once: a real FOR UPDATE over an "id in (...)" list.
+        $locks = $this->recordQueries(function () use ($ids): void {
+            DB::table('batches')
+                ->whereIn('id', $ids)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+        });
+
+        $this->assertCount(1, $locks, 'The fixture issues exactly one locking statement.');
+
+        $this->assertSame(
+            $ids,
+            $locks[0]['ids'],
+            'Every id of an "id in (...)" lock must be read, otherwise a multi-row lock would be checked against nothing and the ascending-order assertion would pass unproven.',
+        );
+    }
+
     /**
      * @return list<array{table: string, sql: string, ids: list<int>}>
      */
@@ -163,6 +202,18 @@ final class BranchMoveLockOrderTest extends TestCase
             ]);
         }
 
+        return $this->recordQueries(function () use ($course): void {
+            app(BranchMoveService::class)->move($course, $this->beta, includeBatches: true);
+        });
+    }
+
+    /**
+     * The row locks taken by the statements $run issues, in execution order.
+     *
+     * @return list<array{table: string, sql: string, ids: list<int>}>
+     */
+    private function recordQueries(\Closure $run): array
+    {
         $connection = DB::connection();
         $dispatcher = $connection->getEventDispatcher();
 
@@ -173,7 +224,7 @@ final class BranchMoveLockOrderTest extends TestCase
         });
 
         try {
-            app(BranchMoveService::class)->move($course, $this->beta, includeBatches: true);
+            $run();
         } finally {
             $connection->unsetEventDispatcher();
 
