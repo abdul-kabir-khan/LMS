@@ -26,13 +26,40 @@
             </div>
         </dl>
 
-        <section class="mt-8 rounded-xl border border-slate-200 bg-white p-6">
-            <h2 class="text-lg font-semibold text-slate-900">{{ __('ui.applicant.application_heading') }}</h2>
-            <p class="mt-2 text-sm leading-relaxed text-slate-600">{{ __('ui.applicant.application_intro') }}</p>
-            <a href="{{ route('catalog.index') }}" class="mt-4 inline-flex rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                {{ __('ui.applicant.browse_catalog') }}
-            </a>
-        </section>
+        @if ($application !== null)
+            <section class="mt-8 rounded-xl border border-slate-200 bg-white p-6">
+                <h2 class="text-lg font-semibold text-slate-900">{{ __('admissions.application.status_heading') }}</h2>
+                <dl class="mt-4 space-y-3 text-sm">
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-slate-500">{{ __('admissions.application.course') }}</dt>
+                        <dd class="text-end font-medium text-slate-900">{{ $application->course?->name }}</dd>
+                    </div>
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-slate-500">{{ __('admissions.application.status_label') }}</dt>
+                        <dd class="text-end font-medium text-slate-900">{{ $application->status->getLabel() }}</dd>
+                    </div>
+                    <div class="flex justify-between gap-4">
+                        <dt class="text-slate-500">{{ __('admissions.application.submitted_on') }}</dt>
+                        <dd class="text-end font-medium text-slate-900">
+                            {{ $application->submitted_at?->toFormattedDateString() ?? __('admissions.application.not_submitted_yet') }}
+                        </dd>
+                    </div>
+                </dl>
+            </section>
+        @else
+            <section class="mt-8 rounded-xl border border-slate-200 bg-white p-6">
+                <h2 class="text-lg font-semibold text-slate-900">{{ __('ui.applicant.application_heading') }}</h2>
+                <p class="mt-2 text-sm leading-relaxed text-slate-600">{{ __('ui.applicant.application_intro') }}</p>
+                <div class="mt-4 flex flex-wrap gap-3">
+                    <a href="{{ route('applicant.application') }}" class="inline-flex rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
+                        {{ __('admissions.application.start_application') }}
+                    </a>
+                    <a href="{{ route('catalog.index') }}" class="inline-flex rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                        {{ __('ui.applicant.browse_catalog') }}
+                    </a>
+                </div>
+            </section>
+        @endif
 
         <form method="POST" action="{{ route('applicant.logout') }}" class="mt-8">
             @csrf

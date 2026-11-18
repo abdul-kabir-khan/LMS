@@ -46,6 +46,10 @@
                     </div>
                 @endif
             </dl>
+
+            <a href="{{ route('applicant.application', ['course' => $course->id]) }}" class="mt-6 inline-flex w-full items-center justify-center rounded-md bg-emerald-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+                {{ __('ui.catalog.apply') }}
+            </a>
         </aside>
     </div>
 @endsection

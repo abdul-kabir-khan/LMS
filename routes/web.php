@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Modules\Academics\Http\Controllers\PublicCatalogController;
+use App\Modules\Admissions\Http\Controllers\ApplicantApplicationController;
 use App\Modules\Admissions\Http\Controllers\ApplicantRegistrationController;
 use App\Modules\Admissions\Http\Controllers\ApplicantSessionController;
 use App\Modules\Admissions\Http\Controllers\ApplicantStatusController;
@@ -39,6 +40,16 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/apply/status', ApplicantStatusController::class)
         ->middleware('verified')
         ->name('applicant.status');
+
+    Route::get('/apply/application', [ApplicantApplicationController::class, 'create'])
+        ->middleware('verified')
+        ->name('applicant.application');
+
+    // Writing an application is throttled separately from sign-in: a real
+    // applicant submits once, and the duplicate guard is the second line.
+    Route::post('/apply/application', [ApplicantApplicationController::class, 'store'])
+        ->middleware(['verified', 'throttle:10,1'])
+        ->name('applicant.application.store');
 
     Route::get('/email/verify', fn () => view('auth.verify-email'))->name('verification.notice');
     Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)
