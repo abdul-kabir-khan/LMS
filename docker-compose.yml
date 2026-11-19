@@ -73,6 +73,13 @@ services:
     <<: *app
     container_name: ims-queue
     command: ["php", "artisan", "queue:work", "--sleep=1", "--tries=3", "--max-time=3600"]
+    # `--max-time=3600` makes the worker exit cleanly (code 0) every hour so a
+    # long-lived process cannot leak. Without a restart policy that exit would
+    # leave the queue unserved and jobs (e.g. verification mail) would sit in
+    # Redis indefinitely, so keep this explicit rather than relying on the
+    # `x-app` anchor: `unless-stopped` brings the worker back after each
+    # scheduled stop while still honouring `docker compose stop`.
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
