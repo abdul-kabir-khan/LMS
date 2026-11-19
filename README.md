@@ -19,7 +19,7 @@ A student should never need to know which subsystem serves a feature.
 | Phase 1 — engineering foundation | **Built and verified** (2026-11-12) — manual MFA sign-in walkthrough and first CI run outstanding |
 | Phase 2 — catalog, batches and students | **Built and verified** (2026-11-13) |
 | Phase 2.1 — catalog hardening | **Mostly done** — room and batch-overlap clash detection outstanding |
-| Implementation | **In progress** — Phase 3: public catalog, applicant accounts and the application form with documents landed; admissions review queue next |
+| Implementation | **In progress** — Phase 3: public catalog, applicant accounts, the application form with documents, and the admissions review queue with decisions and applicant email landed; offers next |
 
 Architecture and technology decisions are recorded in `docs/DECISIONS.md`. Treat them as binding until superseded by a new ADR.
 

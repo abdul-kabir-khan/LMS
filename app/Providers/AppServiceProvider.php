@@ -16,6 +16,9 @@ use App\Modules\Academics\Policies\EnrollmentPolicy;
 use App\Modules\Academics\Policies\FeeStructurePolicy;
 use App\Modules\Academics\Policies\ProgramPolicy;
 use App\Modules\Academics\Policies\TimetableSessionPolicy;
+use App\Modules\Admissions\Models\AdmissionDecision;
+use App\Modules\Admissions\Models\Application;
+use App\Modules\Admissions\Policies\ApplicationPolicy;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Observers\AuditObserver;
@@ -73,6 +76,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Student::class, StudentPolicy::class);
         Gate::policy(Guardian::class, GuardianPolicy::class);
         Gate::policy(StudentDocument::class, StudentDocumentPolicy::class);
+        Gate::policy(Application::class, ApplicationPolicy::class);
 
         // Super administrators bypass ability checks; their actions are audited.
         Gate::before(function (User $user): ?bool {
@@ -93,6 +97,11 @@ class AppServiceProvider extends ServiceProvider
         FeeStructure::observe($observer);
         Batch::observe($observer);
         TimetableSession::observe($observer);
+
+        // Admissions decisions are privileged staff actions and are quoted back
+        // to applicants; the status change and the decision row are both audited.
+        Application::observe($observer);
+        AdmissionDecision::observe($observer);
 
         // Roster and student changes decide eligibility for certificates and fees.
         Enrollment::observe($observer);

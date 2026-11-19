@@ -77,7 +77,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Applicant registration with email verification — `/apply`, `/apply/login`, `/apply/status`, signed verification links and resend (2026-11-13)
 - [x] Application form with document upload and duplicate guard (2026-11-18)
 - [ ] Application status tracking for applicants
-- [ ] Admissions review queue, decision with reason codes, notifications
+- [x] Admissions review queue, decision with reason codes, notifications (2026-11-19)
 - [ ] Offers with seat hold and expiry job
 - [ ] Capacity enforcement under concurrency (atomic lock test)
 - [ ] Application → student conversion (idempotent)

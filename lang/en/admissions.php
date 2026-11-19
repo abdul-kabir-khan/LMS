@@ -10,6 +10,8 @@ declare(strict_types=1);
 
 return [
     'application' => [
+        'label' => 'Application',
+        'plural' => 'Applications',
         'heading' => 'Apply for a course',
         'intro' => 'Choose the course you want to join and attach your documents. Admissions reviews your application and contacts you at the email address on your account.',
         'course' => 'Course',
@@ -28,6 +30,59 @@ return [
         'submitted_on' => 'Submitted on',
         'not_submitted_yet' => 'Not submitted yet',
         'start_application' => 'Start your application',
+        'applicant' => 'Applicant',
+        'email' => 'Email',
+        'phone' => 'Phone',
+        'cnic' => 'CNIC or B-form',
+        'city' => 'City',
+        'email_verified' => 'Email verified',
+        'course_section' => 'Course and status',
+        'documents_section' => 'Documents',
+        'documents_empty' => 'No documents attached.',
+        'file' => 'File',
+        'not_provided' => 'Not provided',
+        'decision_section' => 'Decision',
+        'decided_by' => 'Decided by',
+        'decided_at' => 'Decided on',
+        'reason' => 'Reason',
+        'notes' => 'Notes',
+    ],
+
+    'decision' => [
+        'action' => 'Record decision',
+        'heading' => 'Record the admission decision',
+        'description' => 'The applicant is emailed this decision and its reason. A decision cannot be changed later.',
+        'decision' => 'Decision',
+        'reason' => 'Reason code',
+        'notes' => 'Notes for the applicant',
+        'notes_hint' => 'Included in the email the applicant receives.',
+        'recorded' => 'Decision recorded and the applicant notified.',
+        'already_decided' => 'This application has already been decided.',
+        'reason_mismatch' => 'That reason code does not fit the chosen decision.',
+    ],
+
+    'decision_outcome' => [
+        'approved' => 'Approved',
+        'rejected' => 'Not accepted',
+    ],
+
+    'decision_reason' => [
+        'meets_requirements' => 'Meets the entry requirements',
+        'documents_incomplete' => 'Documents incomplete or unreadable',
+        'not_eligible' => 'Does not meet the entry requirements',
+        'course_full' => 'Course is full',
+        'duplicate_application' => 'Duplicate application',
+    ],
+
+    'decision_mail' => [
+        'subject' => 'Your application for :course',
+        'greeting' => 'Hello :name,',
+        'outcome' => 'Your application for :course has been reviewed: :outcome.',
+        'reason' => 'Reason: :reason.',
+        'notes' => 'Admissions note: :notes',
+        'action' => 'View your application',
+        'salutation' => 'Thank you, Admissions',
+        'unknown_course' => 'the course you applied for',
     ],
 
     'application_status' => [

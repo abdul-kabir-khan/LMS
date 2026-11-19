@@ -52,6 +52,11 @@ class Applicant extends Model
         ];
     }
 
+    public function fullName(): string
+    {
+        return trim($this->first_name.' '.$this->last_name);
+    }
+
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
     {

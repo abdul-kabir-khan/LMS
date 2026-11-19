@@ -7,6 +7,7 @@ use App\Modules\Admissions\Http\Controllers\ApplicantApplicationController;
 use App\Modules\Admissions\Http\Controllers\ApplicantRegistrationController;
 use App\Modules\Admissions\Http\Controllers\ApplicantSessionController;
 use App\Modules\Admissions\Http\Controllers\ApplicantStatusController;
+use App\Modules\Admissions\Http\Controllers\ApplicationDocumentDownloadController;
 use App\Modules\Admissions\Http\Controllers\SendEmailVerificationController;
 use App\Modules\Admissions\Http\Controllers\VerifyEmailController;
 use App\Modules\Platform\Http\Controllers\HealthController;
@@ -68,3 +69,9 @@ Route::get('/health', HealthController::class)->name('health');
 Route::get('/documents/{document}/download', StudentDocumentDownloadController::class)
     ->middleware('signed')
     ->name('student-documents.download');
+
+// Application documents are private in the same way: the admissions queue hands
+// its officers expiring signed links, and nothing is publicly reachable.
+Route::get('/documents/application/{document}/download', ApplicationDocumentDownloadController::class)
+    ->middleware('signed')
+    ->name('application-documents.download');
