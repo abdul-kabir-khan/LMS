@@ -85,8 +85,16 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # The anchor's check probes php-fpm, which this container never starts; it
+    # would report unhealthy forever. Prove instead that the worker process is
+    # still there: a stopped worker leaves the container "Up" while every job
+    # waits in Redis, so `docker compose ps` is the only local alarm.
     healthcheck:
-      disable: true
+      test: ["CMD-SHELL", "ps -o args | grep -q '[q]ueue:work'"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
   scheduler:
     <<: *app

@@ -23,6 +23,7 @@ final class HealthTest extends TestCase
                     'database' => ['ok', 'critical', 'detail', 'ms'],
                     'redis' => ['ok', 'critical', 'detail', 'ms'],
                     'storage' => ['ok', 'critical', 'detail', 'ms'],
+                    'queue' => ['ok', 'critical', 'detail', 'ms'],
                     'moodle' => ['ok', 'critical', 'detail', 'ms'],
                 ],
             ])
@@ -80,6 +81,67 @@ final class HealthTest extends TestCase
         $this->assertStringContainsString('Connection refused', (string) $this->getJson('/health')->json('checks.redis.detail'));
     }
 
+    public function test_a_queue_driver_other_than_redis_is_not_inspected(): void
+    {
+        config(['queue.default' => 'database']);
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('checks.queue.ok', true)
+            ->assertJsonPath('checks.queue.critical', false)
+            ->assertJsonPath('checks.queue.detail', "driver 'database' is not inspected");
+    }
+
+    public function test_an_empty_redis_queue_is_healthy(): void
+    {
+        $this->useRedisDrivers();
+        $this->fakeRedis(ping: 'PONG');
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('checks.queue.ok', true)
+            ->assertJsonPath('checks.queue.detail', 'empty');
+    }
+
+    public function test_a_job_waiting_under_the_limit_is_still_healthy(): void
+    {
+        $this->useRedisDrivers();
+        $this->fakeRedis(ping: 'PONG', queuePayload: $this->payloadAged(30));
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('checks.queue.ok', true)
+            ->assertJsonPath('checks.queue.critical', false)
+            ->assertJsonPath('checks.queue.detail', 'oldest job waiting 30s (limit 60s)');
+    }
+
+    public function test_a_job_waiting_over_a_minute_degrades_health(): void
+    {
+        $this->useRedisDrivers();
+        $this->fakeRedis(ping: 'PONG', queuePayload: $this->payloadAged(90));
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'degraded')
+            ->assertJsonPath('checks.queue.ok', false)
+            ->assertJsonPath('checks.queue.critical', false)
+            ->assertJsonPath('checks.queue.detail', 'oldest job waiting 90s (limit 60s)');
+    }
+
+    public function test_a_payload_without_a_readable_age_is_not_reported_as_a_stall(): void
+    {
+        $this->useRedisDrivers();
+        $this->fakeRedis(ping: 'PONG', queuePayload: 'not-json');
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('checks.queue.ok', true)
+            ->assertJsonPath('checks.queue.detail', 'oldest job has no readable age');
+    }
+
     public function test_a_moodle_outage_degrades_status_but_keeps_the_app_available(): void
     {
         config(['moodle.base_url' => 'https://lms.test']);
@@ -135,22 +197,27 @@ final class HealthTest extends TestCase
      * Swap the `redis` manager binding for a stand-in so no server is needed.
      * `Redis::connection()->ping()` is all the health check calls.
      */
-    private function fakeRedis(string $ping = 'PONG', ?Throwable $exception = null): void
-    {
-        $this->app->instance('redis', new class($ping, $exception)
+    private function fakeRedis(
+        string $ping = 'PONG',
+        ?Throwable $exception = null,
+        string|false $queuePayload = false,
+    ): void {
+        $this->app->instance('redis', new class($ping, $exception, $queuePayload)
         {
             public function __construct(
                 private readonly string $ping,
                 private readonly ?Throwable $exception,
+                private readonly string|false $queuePayload,
             ) {}
 
             public function connection(): object
             {
-                return new class($this->ping, $this->exception)
+                return new class($this->ping, $this->exception, $this->queuePayload)
                 {
                     public function __construct(
                         private readonly string $ping,
                         private readonly ?Throwable $exception,
+                        private readonly string|false $queuePayload,
                     ) {}
 
                     public function ping(): string
@@ -161,8 +228,23 @@ final class HealthTest extends TestCase
 
                         return $this->ping;
                     }
+
+                    public function lindex(string $key, int $index): string|false
+                    {
+                        if ($this->exception instanceof Throwable) {
+                            throw $this->exception;
+                        }
+
+                        return $index === 0 ? $this->queuePayload : false;
+                    }
                 };
             }
         });
+    }
+
+    /** The one field the queue check reads, in Laravel's `createdAt` shape. */
+    private function payloadAged(int $seconds): string
+    {
+        return (string) json_encode(['createdAt' => now()->getTimestamp() - $seconds]);
     }
 }

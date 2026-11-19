@@ -19,10 +19,18 @@ use Throwable;
  * Database, Redis and object storage are *critical*: any failure returns 503 so
  * a deploy gate refuses to switch traffic. Moodle is not critical — the IMS must
  * keep accepting admissions and payments during an LMS outage (ADR-008), so a
- * Moodle failure degrades the status but still returns 200.
+ * Moodle failure degrades the status but still returns 200. The queue is not
+ * critical either: a stalled worker delays mail, it does not stop the app.
  */
 final class HealthController
 {
+    /**
+     * How long a job may sit unclaimed before we assume the worker is gone.
+     * A busy worker drains a queue in well under a second, so a minute of
+     * waiting means nobody is listening, not that the queue is busy.
+     */
+    private const QUEUE_WAIT_LIMIT_SECONDS = 60;
+
     public function __invoke(): JsonResponse
     {
         $startedAt = microtime(true);
@@ -31,6 +39,7 @@ final class HealthController
             'database' => $this->checkDatabase(),
             'redis' => $this->checkRedis(),
             'storage' => $this->checkStorage(),
+            'queue' => $this->checkQueue(),
             'moodle' => $this->checkMoodle(),
         ];
 
@@ -109,6 +118,59 @@ final class HealthController
             return $this->result(true, true, $pong === true ? 'PONG' : (string) $pong, $startedAt);
         } catch (Throwable $e) {
             return $this->failed('redis', true, $e, $startedAt);
+        }
+    }
+
+    /**
+     * A queued job that nobody claims is the quiet failure mode of the worker:
+     * `docker compose ps` says "Up" while verification mail waits in Redis. The
+     * oldest ready job's own `createdAt` is the age of the wait, so a job older
+     * than {@see self::QUEUE_WAIT_LIMIT_SECONDS} means the worker died.
+     *
+     * Only the Redis queue is inspected: it is the driver this stack runs, and
+     * other drivers do not expose the payload age without extra bookkeeping.
+     *
+     * @return array{ok: bool, critical: bool, detail: string, ms: float}
+     */
+    private function checkQueue(): array
+    {
+        $startedAt = microtime(true);
+        $driver = (string) config('queue.default');
+
+        if ($driver !== 'redis') {
+            return $this->result(true, false, "driver '{$driver}' is not inspected", $startedAt);
+        }
+
+        $queue = (string) config('queue.connections.redis.queue', 'default');
+
+        try {
+            $payload = Redis::connection(config('queue.connections.redis.connection'))
+                ->lindex('queues:'.$queue, 0);
+
+            if (! is_string($payload)) {
+                return $this->result(true, false, 'empty', $startedAt);
+            }
+
+            /** @var array{createdAt?: int|string} $job */
+            $job = json_decode($payload, true) ?: [];
+            $queuedAt = (int) ($job['createdAt'] ?? 0);
+
+            // An undated payload is not evidence of a stall; without this guard
+            // it would read as a wait measured from the epoch.
+            if ($queuedAt <= 0) {
+                return $this->result(true, false, 'oldest job has no readable age', $startedAt);
+            }
+
+            $waited = max(0, now()->getTimestamp() - $queuedAt);
+
+            return $this->result(
+                $waited <= self::QUEUE_WAIT_LIMIT_SECONDS,
+                false,
+                'oldest job waiting '.$waited.'s (limit '.self::QUEUE_WAIT_LIMIT_SECONDS.'s)',
+                $startedAt,
+            );
+        } catch (Throwable $e) {
+            return $this->failed('queue', false, $e, $startedAt);
         }
     }
 
