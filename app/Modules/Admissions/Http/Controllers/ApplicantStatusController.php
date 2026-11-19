@@ -9,7 +9,6 @@ use App\Modules\Admissions\Models\Application;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
-/** @mixin \Illuminate\Http\Request */
 class ApplicantStatusController
 {
     public function __invoke(Request $request): View

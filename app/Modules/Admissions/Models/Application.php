@@ -5,19 +5,16 @@ declare(strict_types=1);
 namespace App\Modules\Admissions\Models;
 
 use App\Modules\Admissions\Enums\ApplicationStatus;
-use App\Modules\Academics\Models\Batch;
-use App\Modules\Academics\Models\Enrollment;
-use App\Modules\Academics\Models\FeeStructure;
-use App\Modules\Academics\Models\Program;
-use App\Modules\Academics\Models\TimetableSession;
-
-
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
-
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use App\Modules\Platform\Models\User;
+use App\Modules\Academics\Models\Course;
+use App\Modules\Admissions\Models\Applicant;
+use App\Modules\Admissions\Models\AdmissionDecision;
 
 class Application extends Model
 {
@@ -32,6 +29,7 @@ class Application extends Model
         'status',
         'submitted_at',
         'source',
+        'assigned_officer_id',
     ];
 
     protected $casts = [
@@ -57,15 +55,5 @@ class Application extends Model
     public function decision(): HasOne
     {
         return $this->hasOne(AdmissionDecision::class);
-    }
-
-    public function documents(): HasMany
-    {
-        return $this->hasMany(ApplicationDocument::class);
-    }
-
-    public function offer(): HasOne
-    {
-        return $this->hasOne(Offer::class);
     }
 }
