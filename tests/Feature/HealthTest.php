@@ -304,7 +304,10 @@ final class HealthTest extends TestCase
      */
     private function heartbeatAged(int $seconds): void
     {
-        Cache::forever(SchedulerHeartbeat::CACHE_KEY, now()->getTimestamp() - $seconds);
+        // Matches what the shared Redis store hands back in production: a numeric
+        // string, not the integer written. The array store in tests would not
+        // catch a reader that only understood integers.
+        Cache::forever(SchedulerHeartbeat::CACHE_KEY, (string) (now()->getTimestamp() - $seconds));
     }
 
     /** The one field the queue check reads, in Laravel's `createdAt` shape. */

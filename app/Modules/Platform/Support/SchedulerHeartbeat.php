@@ -35,6 +35,13 @@ final class SchedulerHeartbeat
     {
         $value = Cache::get(self::CACHE_KEY);
 
-        return is_int($value) ? $value : null;
+        // Redis returns the stored timestamp as a numeric string, while the array
+        // store used in tests returns the integer it was given. Both are the same
+        // heartbeat; accepting only one silently reports "never run" in production.
+        return match (true) {
+            is_int($value) => $value,
+            is_string($value) && ctype_digit($value) => (int) $value,
+            default => null,
+        };
     }
 }
