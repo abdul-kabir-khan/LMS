@@ -46,15 +46,7 @@ class RecordDecisionAction
 
                 Select::make('reason_code')
                     ->label(__('admissions.decision.reason'))
-                    // The decision field holds the enum once hydrated, and a
-                    // plain value on the first render, so accept either.
-                    ->options(function (Get $get): array {
-                        $decision = $get('decision');
-
-                        return DecisionReason::optionsFor($decision instanceof DecisionOutcome
-                            ? $decision
-                            : DecisionOutcome::tryFrom((string) $decision));
-                    })
+                    ->options(fn (Get $get): array => DecisionReason::optionsFor(self::outcome($get('decision'))))
                     ->required(),
 
                 Textarea::make('notes')
@@ -68,13 +60,12 @@ class RecordDecisionAction
 
                 abort_unless($officer instanceof User, 403);
 
-                $outcome = $data['decision'] instanceof DecisionOutcome
-                    ? $data['decision']
-                    : DecisionOutcome::from((string) $data['decision']);
+                $outcome = self::outcome($data['decision'] ?? null);
+                $reason = $data['reason_code'] ?? null;
 
-                $reason = $data['reason_code'] instanceof DecisionReason
-                    ? $data['reason_code']
-                    : DecisionReason::from((string) $data['reason_code']);
+                abort_if($outcome === null, 422);
+
+                $reason = $reason instanceof DecisionReason ? $reason : DecisionReason::from((string) $reason);
 
                 try {
                     app(RecordAdmissionDecisionAction::class)->handle(
@@ -98,5 +89,18 @@ class RecordDecisionAction
                     ->title(__('admissions.decision.recorded'))
                     ->send();
             });
+    }
+
+    /**
+     * Filament hands back the enum once the select is hydrated, and the raw
+     * value on first render; an unknown value is no outcome at all.
+     */
+    private static function outcome(mixed $value): ?DecisionOutcome
+    {
+        return match (true) {
+            $value instanceof DecisionOutcome => $value,
+            is_string($value) => DecisionOutcome::tryFrom($value),
+            default => null,
+        };
     }
 }

@@ -12,12 +12,16 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\URL;
 
-/**
- * What an officer needs in front of them to decide: who applied, for what, the
- * documents they attached, and — once decided — the decision itself.
- */
+/** @mixin \Illuminate\Support\Facades\URL */
 class ApplicationInfolist
 {
+    /**
+     * The one place a review page is configured.
+     *
+     * What an officer needs in front of them to decide: who applied, for what,
+     * the documents they attached, and — once an offer has been made — the offer
+     * that must be answered.
+     */
     public static function configure(Schema $schema): Schema
     {
         return $schema
@@ -79,8 +83,6 @@ class ApplicationInfolist
 
                                 TextEntry::make('file.original_name')
                                     ->label(__('admissions.application.file'))
-                                    // A short-lived signed link: the bytes stay
-                                    // private, and the link cannot be shared long.
                                     ->url(fn (ApplicationDocument $record): string => URL::temporarySignedRoute(
                                         'application-documents.download',
                                         now()->addMinutes(30),
@@ -112,6 +114,40 @@ class ApplicationInfolist
                             ->label(__('admissions.application.notes'))
                             ->placeholder(__('admissions.application.not_provided'))
                             ->columnSpanFull(),
+                    ]),
+
+                Section::make(__('admissions.offer.section'))
+                    ->columns(2)
+                    ->visible(fn (Application $record): bool => $record->offer !== null)
+                    ->schema([
+                        TextEntry::make('offer.batch.code')
+                            ->label(__('admissions.offer.batch')),
+
+                        TextEntry::make('offer.batch.start_date')
+                            ->label(__('admissions.offer.starts_on'))
+                            ->date(),
+
+                        TextEntry::make('offer.expires_at')
+                            ->label(__('admissions.offer.expires_on'))
+                            ->dateTime(),
+
+                        TextEntry::make('offer.seat_held')
+                            ->label(__('admissions.offer.seat'))
+                            ->badge()
+                            ->formatStateUsing(fn (bool $state): string => $state
+                                ? __('admissions.offer.seat_held')
+                                : __('admissions.offer.seat_released'))
+                            ->color(fn (bool $state): string => $state ? 'warning' : 'gray'),
+
+                        TextEntry::make('offer.accepted_at')
+                            ->label(__('admissions.offer.accepted_on'))
+                            ->dateTime()
+                            ->placeholder(__('admissions.application.not_provided')),
+
+                        TextEntry::make('offer.declined_at')
+                            ->label(__('admissions.offer.declined_on'))
+                            ->dateTime()
+                            ->placeholder(__('admissions.application.not_provided')),
                     ]),
             ]);
     }

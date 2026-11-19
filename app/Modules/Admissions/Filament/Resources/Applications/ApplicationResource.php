@@ -14,16 +14,9 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+
 use Illuminate\Database\Eloquent\Builder;
 
-/**
- * The admissions review queue (ROADMAP Phase 3).
- *
- * Read-only apart from the decision: applications are created by the applicant
- * through the public form, so there is no create or edit page. The table opens on
- * the applications still waiting for a decision, oldest first, so the queue is
- * worked in the order it arrived.
- */
 class ApplicationResource extends Resource
 {
     protected static ?string $model = Application::class;
@@ -63,7 +56,8 @@ class ApplicationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         /** @var Builder<Application> $query */
-        $query = parent::getEloquentQuery()->with(['applicant', 'applicantUser', 'course', 'decision.decidedBy']);
+        $query = parent::getEloquentQuery()
+            ->with(['applicant', 'applicantUser', 'course', 'decision.decidedBy', 'offer.batch']);
 
         return $query;
     }

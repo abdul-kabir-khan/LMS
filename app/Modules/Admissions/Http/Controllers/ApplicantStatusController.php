@@ -9,11 +9,8 @@ use App\Modules\Admissions\Models\Application;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
-/**
- * The applicant's account page. Reached only after email verification: it shows
- * the application they have submitted, or the way to start one.
- */
-final class ApplicantStatusController
+/** @mixin \Illuminate\Http\Request */
+class ApplicantStatusController
 {
     public function __invoke(Request $request): View
     {
@@ -23,7 +20,7 @@ final class ApplicantStatusController
 
         $application = Application::query()
             ->where('applicant_user_id', $user?->id)
-            ->with('course')
+            ->with(['course', 'offer.batch'])
             ->latest('id')
             ->first();
 

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /*
 |--------------------------------------------------------------------------
-| Admissions module strings
+| Admissions module copy
 |--------------------------------------------------------------------------
 */
 
@@ -83,6 +83,49 @@ return [
         'action' => 'View your application',
         'salutation' => 'Thank you, Admissions',
         'unknown_course' => 'the course you applied for',
+    ],
+
+    'offer' => [
+        'action' => 'Issue offer',
+        'heading' => 'Offer a seat',
+        'description' => 'The applicant is emailed the batch and the deadline. An unanswered offer releases its seat automatically.',
+        'section' => 'Offer',
+        'batch' => 'Batch',
+        'batch_hint' => 'Only batches of this course with a seat left are offered.',
+        'batch_unknown' => 'the batch',
+        'starts_on' => 'Starts on',
+        'expires_on' => 'Answer by',
+        'seat' => 'Seat',
+        'seat_held' => 'Held',
+        'seat_released' => 'Released',
+        'accepted_on' => 'Accepted on',
+        'declined_on' => 'Declined on',
+        'issued' => 'Offer issued and the applicant notified.',
+        'not_approved' => 'Only an approved application can be offered a seat.',
+        'already_offered' => 'This application has already been offered a seat.',
+        'wrong_batch' => 'That batch does not belong to this course and campus.',
+        'batch_closed' => 'That batch is no longer taking students.',
+        'batch_full' => 'That batch has no seat left.',
+        'applicant_heading' => 'Your offer',
+        'applicant_intro' => 'You have been offered a seat. Accept it to confirm your place, or decline it to release the seat for someone else.',
+        'accept' => 'Accept offer',
+        'decline' => 'Decline offer',
+        'accepted_note' => 'You accepted this offer. Admissions will be in touch about enrolment.',
+        'declined_note' => 'You declined this offer.',
+        'expired_note' => 'This offer expired before it was answered.',
+        'answered' => 'Your answer has been recorded.',
+        'already_answered' => 'This offer has already been answered.',
+        'expired' => 'This offer has expired.',
+    ],
+
+    'offer_mail' => [
+        'subject' => 'Your offer for :course',
+        'greeting' => 'Hello :name,',
+        'issued' => 'You have been offered a seat on :course.',
+        'batch' => 'Batch: :batch.',
+        'deadline' => 'Please accept or decline by :date.',
+        'action' => 'Review your offer',
+        'salutation' => 'Thank you, Admissions',
     ],
 
     'application_status' => [

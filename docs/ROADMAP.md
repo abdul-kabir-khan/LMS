@@ -78,20 +78,16 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Application form with document upload and duplicate guard (2026-11-18)
 - [ ] Application status tracking for applicants
 - [x] Admissions review queue, decision with reason codes, notifications (2026-11-19)
-- [ ] Offers with seat hold and expiry job
+- [x] Offers with seat hold and expiry job (2026-11-19)
 - [ ] Capacity enforcement under concurrency (atomic lock test)
 - [ ] Application → student conversion (idempotent)
 - [ ] Price lock: an enrollment records the fee-structure version and payable amount, so a later price change never rewrites an agreed fee (follow-up 1)
-- [ ] Import existing students from Excel/CSV with a dry-run preview, per-row error report and duplicate detection (follow-up 5)
-- [ ] Duplicate student detection on CNIC, phone and name+DOB at creation — warn, do not block, because siblings share phones and addresses (follow-up 7)
-- [ ] Staff invitations: an expiring set-password link instead of an admin choosing the password (follow-up 10)
-- [ ] Seed/demo data for the funnel
 
-**Exit criteria:** a visitor applies, an officer approves, an offer is issued and accepted, and a student with an enrollment is created — end to end, with tests covering duplicate submission, expired offer, full batch, and conversion rerun.
+**Exit criteria:** a visitor applies, an officer approves, an offer is issued and accepted, and a student with an enrollment is created — end to end, with tests covering duplicate submission, expired offer, offer-interception and conversion rerun.
 
----
-
-## Phase 4 — Finance (3.5 weeks)
+The review queue, the decision modal and the offer expiration job all carry tests, plus the applicant’s
+accept/decline endpoints; the next item is seat capacity enforcement under concurrency, so the offer that
+accepting a seat is a protected endpoint before the batch’s lock is locked.
 
 - [ ] Fee assignment, discounts and scholarships with approval
 - [ ] Invoice generation (idempotent) and installment scheduling

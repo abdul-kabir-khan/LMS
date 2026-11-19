@@ -42,6 +42,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Offer expiry
+    |--------------------------------------------------------------------------
+    |
+    | FR-ADM-06 sets the default at seven days. The deadline is copied onto each
+    | offer when it is issued, so changing this never shortens an offer an
+    | applicant already holds.
+    |
+    */
+    'offer_expiry_days' => (int) env('INSTITUTE_OFFER_EXPIRY_DAYS', 7),
+
+    /*
+    |--------------------------------------------------------------------------
     | Student numbering
     |--------------------------------------------------------------------------
     |

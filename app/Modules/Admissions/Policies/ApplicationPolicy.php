@@ -9,8 +9,11 @@ use App\Modules\Platform\Models\User;
 
 /**
  * Applications are read-only to staff: they are created by the applicant and
- * changed only by a decision, which has its own ability. Deciding is a privileged
- * action and is audited by the model observers.
+ * changed only by a decision or an offer, each with its own ability. Both are
+ * privileged actions and are audited by the model observers.
+ *
+ * There is deliberately no create, update or delete ability: the resource has no
+ * page that would use them, and Laravel denies an ability a policy omits.
  */
 final class ApplicationPolicy
 {
@@ -29,30 +32,10 @@ final class ApplicationPolicy
         return $user->can('admissions.application.decide') && $this->withinBranch($user, $application);
     }
 
-    /** Applications arrive through the public form, never from the panel. */
-    public function create(User $user): bool
+    /** Issuing an offer is the same weight of staff decision as approving. */
+    public function offer(User $user, Application $application): bool
     {
-        return false;
-    }
-
-    public function update(User $user, Application $application): bool
-    {
-        return false;
-    }
-
-    public function delete(User $user, Application $application): bool
-    {
-        return false;
-    }
-
-    public function deleteAny(User $user): bool
-    {
-        return false;
-    }
-
-    public function forceDelete(User $user, Application $application): bool
-    {
-        return false;
+        return $user->can('admissions.application.decide') && $this->withinBranch($user, $application);
     }
 
     private function withinBranch(User $user, Application $application): bool

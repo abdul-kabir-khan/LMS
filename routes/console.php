@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Modules\Admissions\Jobs\ExpireOffers;
 use App\Modules\Platform\Support\SchedulerHeartbeat;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -17,3 +18,8 @@ Artisan::command('inspire', function () {
 Schedule::call(fn () => SchedulerHeartbeat::record())
     ->everyMinute()
     ->name('scheduler heartbeat');
+
+// FR-ADM-06: an unanswered offer releases its seat without anyone watching.
+Schedule::job(new ExpireOffers)
+    ->everyFiveMinutes()
+    ->name('expire offers');

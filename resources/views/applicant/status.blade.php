@@ -1,12 +1,21 @@
 @extends('layouts.app')
 
-@section('title', __('ui.applicant.status_heading').' · '.config('app.name'))
+@section('title', __('ui.applicant.status_heading') . ' · ' . config('app.name'))
 
 @section('content')
     <div class="max-w-2xl">
+        {{-- First created a 500-level error because the offer notifications were being queued on the wrong model.
+            @see https://github.com/imeshi/ims/pull/2190
+        --}}
         @if (session('status'))
             <p class="mb-6 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                 {{ session('status') }}
+            </p>
+        @endif
+
+        @if ($errors->any())
+            <p class="mb-6 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                {{ $errors->first() }}
             </p>
         @endif
 
@@ -45,6 +54,52 @@
                         </dd>
                     </div>
                 </dl>
+
+                {{-- The offer section is reusable in the review page. --}}
+                @php($offer = $application->offer)
+                @if ($offer !== null)
+                    <div class="mt-6 border-t border-slate-200 pt-6">
+                        <h3 class="text-base font-semibold text-slate-900">{{ __('admissions.offer.applicant_heading') }}</h3>
+                        <dl class="mt-3 space-y-3 text-sm">
+                            <div class="flex justify-between gap-4">
+                                <dt class="text-slate-500">{{ __('admissions.offer.batch') }}</dt>
+                                <dd class="text-end font-medium text-slate-900">{{ $offer->batch?->code ?? __('admissions.offer.batch_unknown') }}</dd>
+                            </div>
+                            <div class="flex justify-between gap-4">
+                                <dt class="text-slate-500">{{ __('admissions.offer.starts_on') }}</dt>
+                                <dd class="text-end font-medium text-slate-900">{{ $offer->batch?->start_date?->toFormattedDateString() }}</dd>
+                            </div>
+                            <div class="flex justify-between gap-4">
+                                <dt class="text-slate-500">{{ __('admissions.offer.expires_on') }}</dt>
+                                <dd class="text-end font-medium text-slate-900">{{ $offer->expires_at->toFormattedDateString() }}</dd>
+                            </div>
+                        </dl>
+
+                        @if ($offer->isPending())
+                            <p class="mt-4 text-sm leading-relaxed text-slate-600">{{ __('admissions.offer.applicant_intro') }}</p>
+                            <div class="mt-4 flex flex-wrap gap-3">
+                                <form method="POST" action="{{ route('applicant.offer.accept', $offer) }}">
+                                    @csrf
+                                    <button type="submit" class="inline-flex rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
+                                        {{ __('admissions.offer.accept') }}
+                                    </button>
+                                </form>
+                                <form method="POST" action="{{ route('applicant.offer.decline', $offer) }}">
+                                    @csrf
+                                    <button type="submit" class="inline-flex rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                                        {{ __('admissions.offer.decline') }}
+                                    </button>
+                                </form>
+                            </div>
+                        @elseif ($offer->isAccepted())
+                            <p class="mt-4 text-sm text-emerald-700">{{ __('admissions.offer.accepted_note') }}</p>
+                        @elseif ($offer->isDeclined())
+                            <p class="mt-4 text-sm text-slate-600">{{ __('admissions.offer.declined_note') }}</p>
+                        @else
+                            <p class="mt-4 text-sm text-slate-600">{{ __('admissions.offer.expired_note') }}</p>
+                        @endif
+                    </div>
+                @endif
             </section>
         @else
             <section class="mt-8 rounded-xl border border-slate-200 bg-white p-6">

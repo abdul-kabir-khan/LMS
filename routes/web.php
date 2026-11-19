@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Modules\Academics\Http\Controllers\PublicCatalogController;
 use App\Modules\Admissions\Http\Controllers\ApplicantApplicationController;
+use App\Modules\Admissions\Http\Controllers\ApplicantOfferController;
 use App\Modules\Admissions\Http\Controllers\ApplicantRegistrationController;
 use App\Modules\Admissions\Http\Controllers\ApplicantSessionController;
 use App\Modules\Admissions\Http\Controllers\ApplicantStatusController;
@@ -51,6 +52,16 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/apply/application', [ApplicantApplicationController::class, 'store'])
         ->middleware(['verified', 'throttle:10,1'])
         ->name('applicant.application.store');
+
+    // Answering an offer is the applicant's one write after applying: throttled
+    // so a stuck button cannot be hammered into a state change loop.
+    Route::post('/apply/offer/{offer}/accept', [ApplicantOfferController::class, 'accept'])
+        ->middleware(['verified', 'throttle:10,1'])
+        ->name('applicant.offer.accept');
+
+    Route::post('/apply/offer/{offer}/decline', [ApplicantOfferController::class, 'decline'])
+        ->middleware(['verified', 'throttle:10,1'])
+        ->name('applicant.offer.decline');
 
     Route::get('/email/verify', fn () => view('auth.verify-email'))->name('verification.notice');
     Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)

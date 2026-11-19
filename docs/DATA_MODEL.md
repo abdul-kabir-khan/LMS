@@ -71,7 +71,7 @@ Table prefixes identify the module: `plt_` platform, `adm_` admissions, `stu_` s
 | `applicants` | id, user_id, first_name, last_name, dob, gender, phone, cnic, address, city |
 | `application_documents` | application_id, file_id, document_type, verified_at, verified_by |
 | `admission_decisions` | application_id, decision (approved/rejected), reason_code, notes, decided_by, decided_at |
-| `offers` | application_id, expires_at, seat_held, accepted_at, declined_at |
+| `offers` | application_id, batch_id, expires_at, seat_held, accepted_at, declined_at, offered_by |
 
 Status machine: `draft → submitted → under_review → approved/rejected → offer_issued → accepted/declined/expired → converted`.
 

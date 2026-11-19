@@ -29,7 +29,7 @@ Priority: **P1** = v1 must-have · **P2** = v1 if schedule allows · **P3** = po
 | FR-ADM-03 | Document upload (photo, CNIC/B-form, last transcript) | P1 | Accepts PDF/JPG/PNG ≤ 5 MB; stores metadata + checksum; previewable by admissions |
 | FR-ADM-04 | Application tracking for the applicant | P1 | Status timeline visible: submitted → under review → decision → offer → enrolled/rejected |
 | FR-ADM-05 | Admissions review queue for officers | P1 | Officers see only assigned/branch applications; each decision requires a reason code |
-| FR-ADM-06 | Approval creates offer with expiry and seat hold | P1 | Offer expiry defaults to 7 days; expired offers release the held seat automatically |
+| FR-ADM-06 | Approval creates offer with expiry and seat hold | P1 | Offer expiry defaults to 7 days; expired offers release the held seat automatically |(Done)
 | FR-ADM-07 | Rejection with reason and notification | P1 | Applicant is emailed; rejection is final but appealable by an admin (audited) |
 | FR-ADM-08 | Seat capacity enforcement per batch | P1 | Concurrent acceptances cannot exceed capacity (transactional check) |
 | FR-ADM-09 | Application → Student conversion | P1 | Converting issues a unique student ID, copies verified documents, and is idempotent |
