@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Modules\Platform\Support\SchedulerHeartbeat;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 use Throwable;
@@ -24,6 +26,7 @@ final class HealthTest extends TestCase
                     'redis' => ['ok', 'critical', 'detail', 'ms'],
                     'storage' => ['ok', 'critical', 'detail', 'ms'],
                     'queue' => ['ok', 'critical', 'detail', 'ms'],
+                    'scheduler' => ['ok', 'critical', 'detail', 'ms'],
                     'moodle' => ['ok', 'critical', 'detail', 'ms'],
                 ],
             ])
@@ -142,6 +145,59 @@ final class HealthTest extends TestCase
             ->assertJsonPath('checks.queue.detail', 'oldest job has no readable age');
     }
 
+    public function test_a_scheduler_that_has_never_run_is_not_called_stale(): void
+    {
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('checks.scheduler.ok', true)
+            ->assertJsonPath('checks.scheduler.critical', false)
+            ->assertJsonPath('checks.scheduler.detail', 'no readable heartbeat');
+    }
+
+    public function test_a_recent_scheduler_heartbeat_is_healthy(): void
+    {
+        $this->heartbeatAged(40);
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('checks.scheduler.ok', true)
+            ->assertJsonPath('checks.scheduler.detail', 'last run 40s ago (limit 180s)');
+    }
+
+    public function test_a_stale_scheduler_heartbeat_degrades_health_without_failing_the_probe(): void
+    {
+        $this->heartbeatAged(600);
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'degraded')
+            ->assertJsonPath('checks.scheduler.ok', false)
+            ->assertJsonPath('checks.scheduler.critical', false)
+            ->assertJsonPath('checks.scheduler.detail', 'last run 600s ago (limit 180s)');
+    }
+
+    public function test_an_unreadable_heartbeat_is_not_reported_as_a_stall(): void
+    {
+        Cache::forever(SchedulerHeartbeat::CACHE_KEY, 'yesterday');
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('checks.scheduler.ok', true)
+            ->assertJsonPath('checks.scheduler.detail', 'no readable heartbeat');
+    }
+
+    public function test_the_scheduler_writes_a_heartbeat_when_it_ticks(): void
+    {
+        $this->assertNull(SchedulerHeartbeat::lastRunAt());
+
+        $this->artisan('schedule:run')->assertSuccessful();
+
+        $this->assertSame(now()->getTimestamp(), SchedulerHeartbeat::lastRunAt());
+    }
+
     public function test_a_moodle_outage_degrades_status_but_keeps_the_app_available(): void
     {
         config(['moodle.base_url' => 'https://lms.test']);
@@ -240,6 +296,15 @@ final class HealthTest extends TestCase
                 };
             }
         });
+    }
+
+    /**
+     * Seeds the shape `SchedulerHeartbeat::record()` writes, backdated: these
+     * tests exercise the reader, and `record()` has no seam for the clock.
+     */
+    private function heartbeatAged(int $seconds): void
+    {
+        Cache::forever(SchedulerHeartbeat::CACHE_KEY, now()->getTimestamp() - $seconds);
     }
 
     /** The one field the queue check reads, in Laravel's `createdAt` shape. */

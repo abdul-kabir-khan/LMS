@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Platform\Http\Controllers;
 
+use App\Modules\Platform\Support\SchedulerHeartbeat;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -19,8 +20,9 @@ use Throwable;
  * Database, Redis and object storage are *critical*: any failure returns 503 so
  * a deploy gate refuses to switch traffic. Moodle is not critical — the IMS must
  * keep accepting admissions and payments during an LMS outage (ADR-008), so a
- * Moodle failure degrades the status but still returns 200. The queue is not
- * critical either: a stalled worker delays mail, it does not stop the app.
+ * Moodle failure degrades the status but still returns 200. The queue and the
+ * scheduler are not critical either: a stalled worker delays mail and a stale
+ * scheduler delays scheduled work, neither stops the app.
  */
 final class HealthController
 {
@@ -40,6 +42,7 @@ final class HealthController
             'redis' => $this->checkRedis(),
             'storage' => $this->checkStorage(),
             'queue' => $this->checkQueue(),
+            'scheduler' => $this->checkScheduler(),
             'moodle' => $this->checkMoodle(),
         ];
 
@@ -172,6 +175,38 @@ final class HealthController
         } catch (Throwable $e) {
             return $this->failed('queue', false, $e, $startedAt);
         }
+    }
+
+    /**
+     * A live `schedule:work` process says nothing about whether its ticks reach
+     * the tasks. The loop stamps {@see SchedulerHeartbeat::CACHE_KEY} every
+     * minute, so a timestamp older than {@see SchedulerHeartbeat::STALE_AFTER_SECONDS}
+     * means scheduled work has stopped while the container still looks healthy.
+     *
+     * @return array{ok: bool, critical: bool, detail: string, ms: float}
+     */
+    private function checkScheduler(): array
+    {
+        $startedAt = microtime(true);
+
+        try {
+            $lastRunAt = SchedulerHeartbeat::lastRunAt();
+        } catch (Throwable $e) {
+            return $this->failed('scheduler', false, $e, $startedAt);
+        }
+
+        if ($lastRunAt === null) {
+            return $this->result(true, false, 'no readable heartbeat', $startedAt);
+        }
+
+        $age = max(0, now()->getTimestamp() - $lastRunAt);
+
+        return $this->result(
+            $age <= SchedulerHeartbeat::STALE_AFTER_SECONDS,
+            false,
+            'last run '.$age.'s ago (limit '.SchedulerHeartbeat::STALE_AFTER_SECONDS.'s)',
+            $startedAt,
+        );
     }
 
     /**
