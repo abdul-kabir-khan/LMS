@@ -100,8 +100,16 @@ services:
     <<: *app
     container_name: ims-scheduler
     command: ["php", "artisan", "schedule:work"]
+    # `schedule:work` is a long-lived loop that shells out to `schedule:run`
+    # every minute, so the parent's args stay stable and name the loop that
+    # must be alive. Without a check a crashed scheduler would still report
+    # "Up" while every scheduled task silently stopped firing.
     healthcheck:
-      disable: true
+      test: ["CMD-SHELL", "ps -o args | grep -q '[s]chedule:work'"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
   nginx:
     image: nginx:1.27-alpine
