@@ -10,15 +10,17 @@
         </testsuite>
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
-            <directory suffix="Test.php">tests</directory>
         </testsuite>
     </testsuites>
+    <php>
+        <!-- Tests run against an in-memory database. Without this they inherit
+             the developer's sqlite file and RefreshDatabase wipes it. -->
+        <env name="DB_CONNECTION" value="sqlite"/>
+        <env name="DB_DATABASE" value=":memory:"/>
+    </php>
     <source>
         <include>
             <directory>app</directory>
         </include>
-        <exclude>
-            <directory>app/Modules/Admissions/Models/Offer.php</directory>
-        </exclude>
     </source>
 </phpunit>

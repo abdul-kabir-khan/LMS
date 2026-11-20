@@ -29,9 +29,13 @@ return new class extends Migration
 
             $table->timestamp('expires_at');
             $table->boolean('seat_held')->default(true);
+            $table->foreignId('issued_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('issued_at')->nullable();
+            $table->foreignId('accepted_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('accepted_at')->nullable();
+            $table->foreignId('declined_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('declined_at')->nullable();
-            $table->foreignId('offered_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('released_at')->nullable();
 
             $table->timestamps();
 

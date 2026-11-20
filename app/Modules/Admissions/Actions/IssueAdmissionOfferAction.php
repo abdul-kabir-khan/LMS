@@ -70,9 +70,10 @@ final class IssueAdmissionOfferAction
             $offer = Offer::query()->create([
                 'application_id' => $locked->getKey(),
                 'batch_id' => $lockedBatch->getKey(),
+                'issued_by' => $officer->getKey(),
+                'issued_at' => now(),
                 'expires_at' => $expiresAt,
                 'seat_held' => true,
-                'offered_by' => $officer->getKey(),
             ]);
 
             $locked->forceFill(['status' => ApplicationStatus::OfferIssued])->save();
@@ -80,7 +81,7 @@ final class IssueAdmissionOfferAction
             return $offer;
         });
 
-        $application->applicantUser?->notify(new OfferIssuedNotification($offer));
+        $application->applicant?->notify(new OfferIssuedNotification($offer));
 
         return $offer;
     }

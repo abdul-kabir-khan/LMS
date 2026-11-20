@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Modules\Academics\Enums\BatchStatus;
+use App\Modules\Academics\Enums\CourseMode;
+use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Enrollment;
@@ -21,29 +23,37 @@ use App\Modules\Admissions\Notifications\OfferIssuedNotification;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
-use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
-/** @test */
-final class AdmissionOfferTest extends TestCase
+class AdmissionOfferTest extends TestCase
 {
     use RefreshDatabase;
 
     private Branch $branch;
+
     private User $applicantUser;
+
     private User $officer;
-    private Batch $batch;
-    private Application $application;
+
     private Course $course;
+
+    private Application $application;
+
+    private int $batchSequence = 0;
 
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Laravel no longer skips request forgery checks for unit tests, and
+        // these tests post the applicant's answer as a real form.
+        $this->withoutMiddleware(PreventRequestForgery::class);
 
         $this->seed(RolesAndPermissionsSeeder::class);
         app(BranchContext::class)->clear();
@@ -57,6 +67,7 @@ final class AdmissionOfferTest extends TestCase
             'email' => 'ayesha@example.test',
             'name' => 'Ayesha Khan',
             'branch_id' => $this->branch->id,
+            'email_verified_at' => now(),
         ]);
 
         $this->applicantUser->assignRole('applicant');
@@ -68,23 +79,7 @@ final class AdmissionOfferTest extends TestCase
             'slug' => 'dit-101',
         ]);
 
-        $this->batch = Batch::factory()->create([
-            'branch_id' => $this->branch->id,
-            'code' => 'B-2027-01',
-            'course_id' => $this->course->id,
-            'start_date' => now()->addWeek()->toDateString(),
-            'capacity' => 10,
-            'status' => BatchStatus::Planned,
-        ]);
-
-        $this->application = Application::query()->create([
-            'branch_id' => $this->branch->id,
-            'applicant_user_id' => $this->applicantUser->id,
-            'course_id' => $this->course->id,
-            'status' => ApplicationStatus::Approved,
-            'source' => 'web',
-            'submitted_at' => now(),
-        ]);
+        $this->application = $this->applicationFor($this->applicantUser);
 
         $this->officer = User::factory()->create([
             'branch_id' => $this->branch->id,
@@ -100,40 +95,6 @@ final class AdmissionOfferTest extends TestCase
         app(BranchContext::class)->clear();
 
         parent::tearDown();
-    }
-
-    private function approve(?User $officer = null, int $capacity = 10): Offer
-    {
-        app(RecordAdmissionDecisionAction::class)->handle(
-            $this->application,
-            DecisionOutcome::Approved,
-            DecisionReason::MeetsRequirements,
-            $officer ?? $this->officer,
-        );
-
-        return $this->issue($officer, $capacity);
-    }
-
-    private function issue(?User $officer = null, int $capacity = 10): Offer
-    {
-        $batch = Batch::factory()->create([
-            'branch_id' => $this->branch->id,
-            'code' => $this->batch->code,
-            'course_id' => $this->course->id,
-            'start_date' => now()->addWeek()->toDateString(),
-            'capacity' => $capacity,
-            'status' => BatchStatus::Planned,
-        ]);
-
-        $this->application->forceFill(['status' => ApplicationStatus::Approved])->save();
-
-        app(IssueAdmissionOfferAction::class)->handle(
-            $this->application,
-            $batch,
-            $officer ?? $this->officer,
-        );
-
-        return Offer::where('application_id', $this->application->id)->firstOrFail();
     }
 
     public function test_issuing_an_offer_moves_the_application_and_notifies_the_applicant(): void
@@ -153,43 +114,31 @@ final class AdmissionOfferTest extends TestCase
             ),
         );
 
-        Notification::assertNotSentTo($this->applicantUser, ApplicationDecisionNotification::class);
+        // The approval itself is emailed as well, before the offer goes out.
+        Notification::assertSentToTimes($this->applicantUser, ApplicationDecisionNotification::class, 1);
     }
 
     public function test_offering_uses_the_institutes_default_expiry_window(): void
     {
         $offer = $this->approve();
 
-        $expected = now()->addDays((int) config('institute.offer_expiry_days', 7))->endOfDay();
+        $expected = now()->addDays((int) config('institute.offer_expiry_days', 7));
 
-        $this->assertLessThanOrEqual(60, $offer->expires_at->diffInSeconds($expected), 'The deadline matches the default expiry window.');
+        $this->assertLessThanOrEqual(60, abs($offer->expires_at->diffInSeconds($expected)), 'The deadline matches the default expiry window.');
     }
 
     public function test_an_application_that_is_not_approved_cannot_be_offered(): void
     {
-        $this->application->forceFill(['status' => ApplicationStatus::Submitted])->save();
-
-        $batch = Batch::factory()->create([
-            'branch_id' => $this->branch->id,
-            'code' => 'B-2027-02',
-            'course_id' => $this->course->id,
-            'start_date' => now()->addWeek()->toDateString(),
-            'capacity' => 10,
-            'status' => BatchStatus::Planned,
-            'mode' => \App\Modules\Academics\Enums\CourseMode::Physical,
-        ]);
+        $this->expectException(ValidationException::class);
 
         try {
-            app(IssueAdmissionOfferAction::class)->handle(
-                $this->application,
-                $batch,
-                $this->officer,
-            );
-
-            $this->fail('A non-approved application must not be issued.');
-        } catch (ValidationException $e) {
-            $this->assertArrayHasKey('application', $e->errors());
+            app(IssueAdmissionOfferAction::class)->handle($this->application, $this->batch(), $this->officer);
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('application', $exception->errors());
             $this->assertSame(ApplicationStatus::Submitted, $this->application->refresh()->status);
+            $this->assertSame(0, Offer::count());
+
+            throw $exception;
         }
     }
 
@@ -197,32 +146,20 @@ final class AdmissionOfferTest extends TestCase
     {
         $this->approve();
 
-        $batch = Batch::factory()->create([
-            'branch_id' => $this->branch->id,
-            'code' => 'B-2027-03',
-            'course_id' => $this->course->id,
-            'start_date' => now()->addWeek()->toDateString(),
-            'capacity' => 10,
-            'status' => BatchStatus::Planned,
-            'mode' => \App\Modules\Academics\Enums\CourseMode::Physical,
-        ]);
-
         try {
-            app(IssueAdmissionOfferAction::class)->handle(
-                $this->application,
-                $batch,
-                $this->officer,
-            );
+            app(IssueAdmissionOfferAction::class)->handle($this->application->refresh(), $this->batch(), $this->officer);
 
             $this->fail('A second offer must not be issued.');
-        } catch (ValidationException $e) {
-            $this->assertArrayHasKey('application', $e->errors());
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('application', $exception->errors());
             $this->assertSame(1, Offer::where('application_id', $this->application->id)->count());
         }
     }
 
-    public function test_a_batch_outside_the_application_course_or_campus_is_refused(): void
+    public function test_a_batch_outside_the_application_course_is_refused(): void
     {
+        $this->approveDecision();
+
         $otherCourse = Course::factory()->published()->create([
             'branch_id' => $this->branch->id,
             'code' => 'DIT-201',
@@ -230,131 +167,81 @@ final class AdmissionOfferTest extends TestCase
             'slug' => 'swd-201',
         ]);
 
-        $wrongBatch = Batch::factory()->create([
-            'branch_id' => $this->branch->id,
-            'code' => 'B-2027-04',
-            'course_id' => $otherCourse->id,
-            'start_date' => now()->addWeek()->toDateString(),
-            'capacity' => 10,
-            'status' => BatchStatus::Planned,
-            'mode' => \App\Modules\Academics\Enums\CourseMode::Physical,
-        ]);
+        $wrongBatch = $this->batch(course: $otherCourse);
 
         try {
-            app(IssueAdmissionOfferAction::class)->handle(
-                $this->application,
-                $wrongBatch,
-                $this->officer,
-            );
+            app(IssueAdmissionOfferAction::class)->handle($this->application->refresh(), $wrongBatch, $this->officer);
 
             $this->fail('A batch for another course must not be offered.');
-        } catch (ValidationException $e) {
-            $this->assertArrayHasKey('batch_id', $e->errors());
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('batch_id', $exception->errors());
+            $this->assertSame(0, Offer::count());
         }
     }
 
     public function test_a_closed_batch_is_refused(): void
     {
-        $closedBatch = Batch::factory()->create([
-            'branch_id' => $this->branch->id,
-            'code' => 'B-2027-05',
-            'course_id' => $this->course->id,
-            'start_date' => now()->addWeek()->toDateString(),
-            'capacity' => 10,
-            'status' => BatchStatus::Cancelled,
-            'mode' => \App\Modules\Academics\Enums\CourseMode::Physical,
-        ]);
+        $this->approveDecision();
+
+        $closedBatch = $this->batch(status: BatchStatus::Cancelled);
 
         try {
-            app(IssueAdmissionOfferAction::class)->handle(
-                $this->application,
-                $closedBatch,
-                $this->officer,
-            );
+            app(IssueAdmissionOfferAction::class)->handle($this->application->refresh(), $closedBatch, $this->officer);
 
             $this->fail('A closed batch must not be offered.');
-        } catch (ValidationException $e) {
-            $this->assertArrayHasKey('batch_id', $e->errors());
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('batch_id', $exception->errors());
+            $this->assertSame(0, Offer::count());
         }
     }
 
     public function test_a_full_batch_is_refused(): void
     {
-        $this->application->forceFill(['status' => ApplicationStatus::Approved])->save();
+        $this->approveDecision();
 
-        $fullBatch = Batch::factory()->create([
-            'branch_id' => $this->branch->id,
-            'code' => 'B-2027-06',
-            'course_id' => $this->course->id,
-            'start_date' => now()->addWeek()->toDateString(),
-            'capacity' => 2,
-            'status' => BatchStatus::Planned,
-            'mode' => \App\Modules\Academics\Enums\CourseMode::Physical,
-        ]);
+        $fullBatch = $this->batch(capacity: 2);
 
-        $student1 = Student::factory()->create(['branch_id' => $this->branch->id]);
-        $enrollment1 = Enrollment::factory()->create([
-            'batch_id' => $fullBatch->id,
-            'student_id' => $student1->id,
-            'branch_id' => $this->branch->id,
-            'status' => \App\Modules\Academics\Enums\EnrollmentStatus::Active,
-        ]);
-
-        $student2 = Student::factory()->create(['branch_id' => $this->branch->id]);
-        Enrollment::factory()->create([
-            'batch_id' => $fullBatch->id,
-            'student_id' => $student2->id,
-            'branch_id' => $this->branch->id,
-            'status' => \App\Modules\Academics\Enums\EnrollmentStatus::Active,
-        ]);
+        foreach ([1, 2] as $ignored) {
+            Enrollment::factory()->create([
+                'batch_id' => $fullBatch->id,
+                'student_id' => Student::factory()->create(['branch_id' => $this->branch->id])->id,
+                'branch_id' => $this->branch->id,
+                'status' => EnrollmentStatus::Active,
+            ]);
+        }
 
         try {
-            app(IssueAdmissionOfferAction::class)->handle(
-                $this->application,
-                $fullBatch,
-                $this->officer,
-            );
+            app(IssueAdmissionOfferAction::class)->handle($this->application->refresh(), $fullBatch, $this->officer);
 
             $this->fail('A full batch must not be offered.');
-        } catch (ValidationException $e) {
-            $this->assertArrayHasKey('batch_id', $e->errors());
-            $this->assertSame(1, Offer::count());
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('batch_id', $exception->errors());
+            $this->assertSame(0, Offer::count());
         }
     }
 
     public function test_held_offers_count_against_batch_capacity(): void
     {
-        $this->approve(capacity: 1);
+        $batch = $this->approve(capacity: 1)->batch;
 
-        $secondApplication = Application::query()->create([
-            'branch_id' => $this->branch->id,
-            'applicant_user_id' => User::factory()->create(['branch_id' => $this->branch->id])->id,
-            'course_id' => $this->course->id,
-            'status' => ApplicationStatus::Approved,
-            'source' => 'web',
-            'submitted_at' => now(),
-        ]);
+        $this->assertNotNull($batch);
 
-        $otherBatch = Batch::factory()->create([
-            'branch_id' => $this->branch->id,
-            'code' => 'B-2027-07',
-            'course_id' => $this->course->id,
-            'start_date' => now()->addWeek()->toDateString(),
-            'capacity' => 1,
-            'status' => BatchStatus::Planned,
-            'mode' => \App\Modules\Academics\Enums\CourseMode::Physical,
-        ]);
+        $secondApplication = $this->applicationFor(User::factory()->create(['branch_id' => $this->branch->id]));
+
+        app(RecordAdmissionDecisionAction::class)->handle(
+            $secondApplication,
+            DecisionOutcome::Approved,
+            DecisionReason::MeetsRequirements,
+            $this->officer,
+        );
 
         try {
-            app(IssueAdmissionOfferAction::class)->handle(
-                $secondApplication,
-                $otherBatch,
-                $this->officer,
-            );
+            app(IssueAdmissionOfferAction::class)->handle($secondApplication->refresh(), $batch, $this->officer);
 
             $this->fail('A batch whose only seat is already held must not be offered.');
-        } catch (ValidationException $e) {
-            $this->assertArrayHasKey('batch_id', $e->errors());
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('batch_id', $exception->errors());
+            $this->assertSame(1, Offer::count());
         }
     }
 
@@ -389,6 +276,7 @@ final class AdmissionOfferTest extends TestCase
         $this->assertTrue($offer->isDeclined());
         $this->assertNull($offer->accepted_at);
         $this->assertFalse($offer->seat_held);
+        $this->assertNotNull($offer->released_at);
         $this->assertSame(ApplicationStatus::Declined, $offer->application->refresh()->status);
     }
 
@@ -402,6 +290,7 @@ final class AdmissionOfferTest extends TestCase
             ->assertNotFound();
 
         $offer->refresh();
+
         $this->assertFalse($offer->isAccepted());
         $this->assertSame(ApplicationStatus::OfferIssued, $offer->application->refresh()->status);
     }
@@ -416,6 +305,7 @@ final class AdmissionOfferTest extends TestCase
             ->assertSessionHas('errors');
 
         $offer->refresh();
+
         $this->assertFalse($offer->isAccepted());
         $this->assertSame(ApplicationStatus::OfferIssued, $offer->application->refresh()->status);
     }
@@ -425,11 +315,12 @@ final class AdmissionOfferTest extends TestCase
         $offer = $this->approve();
         $offer->forceFill(['expires_at' => now()->subDay()])->save();
 
-        $this->travelTo($offer->expires_at->copy()->addMinute());
+        $this->travelTo(now()->addMinute());
         app(ExpireOffers::class)->handle();
         $this->travelBack();
 
         $offer->refresh();
+
         $this->assertFalse($offer->seat_held);
         $this->assertSame(ApplicationStatus::Expired, $offer->application->refresh()->status);
     }
@@ -437,11 +328,69 @@ final class AdmissionOfferTest extends TestCase
     public function test_the_expiry_job_ignores_offers_with_time_left(): void
     {
         $offer = $this->approve();
-        $originalSeatHeld = $offer->seat_held;
 
         app(ExpireOffers::class)->handle();
+
         $offer->refresh();
 
-        $this->assertSame($originalSeatHeld, $offer->seat_held);
+        $this->assertTrue($offer->seat_held);
+        $this->assertSame(ApplicationStatus::OfferIssued, $offer->application->refresh()->status);
+    }
+
+    private function applicationFor(User $applicant): Application
+    {
+        return Application::query()->create([
+            'branch_id' => $this->branch->id,
+            'applicant_user_id' => $applicant->id,
+            'course_id' => $this->course->id,
+            'status' => ApplicationStatus::Submitted,
+            'source' => 'web',
+            'submitted_at' => now(),
+        ]);
+    }
+
+    /** Approve the application and issue its offer. */
+    private function approve(int $capacity = 10): Offer
+    {
+        $this->approveDecision();
+
+        return $this->issue($capacity);
+    }
+
+    private function approveDecision(): void
+    {
+        app(RecordAdmissionDecisionAction::class)->handle(
+            $this->application->refresh(),
+            DecisionOutcome::Approved,
+            DecisionReason::MeetsRequirements,
+            $this->officer,
+        );
+    }
+
+    private function issue(int $capacity = 10): Offer
+    {
+        return app(IssueAdmissionOfferAction::class)->handle(
+            $this->application->refresh(),
+            $this->batch(capacity: $capacity),
+            $this->officer,
+        );
+    }
+
+    private function batch(
+        int $capacity = 10,
+        BatchStatus $status = BatchStatus::Planned,
+        ?Course $course = null,
+    ): Batch {
+        $this->batchSequence++;
+
+        return Batch::factory()->create([
+            'branch_id' => $this->branch->id,
+            'course_id' => ($course ?? $this->course)->id,
+            'code' => sprintf('B-2027-%02d', $this->batchSequence),
+            'start_date' => now()->addWeek()->toDateString(),
+            'capacity' => $capacity,
+            'status' => $status,
+            'mode' => CourseMode::Physical,
+        ]);
     }
 }

@@ -14,25 +14,18 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Records an officer's decision on a submitted application (FR-ADM-04).
+ * Records the officer's decision on an application (FR-ADM-05).
  *
- * Three things make this more than an insert:
- *
- * 1. The application row is locked before its status is checked, so two officers
- *    deciding the same application queue behind one lock instead of both seeing
- *    `submitted`. The unique index on `admission_decisions.application_id` is the
- *    backstop if they ever do not.
- * 2. Only an application waiting for a decision may be decided. Anything else —
- *    already approved, rejected, or still a draft — is a validation error, not a
- *    silent overwrite of what the applicant was told.
- * 3. The applicant is notified after the transaction commits, so nobody is told
- *    about a decision that rolled back.
+ * The status check and the row lock matter more than the insert: a decision is
+ * what the applicant is told, so it is recorded once and never rewritten. The
+ * unique index on `application_id` is the backstop if two officers slip past the
+ * status read at the same moment.
  */
 final class RecordAdmissionDecisionAction
 {
     /**
-     * @throws ValidationException when the application is not awaiting a decision
-     *                             or the reason does not belong to the outcome
+     * @throws ValidationException when the application is not awaiting a
+     *                             decision, or the reason contradicts the outcome
      */
     public function handle(
         Application $application,
@@ -56,9 +49,14 @@ final class RecordAdmissionDecisionAction
 
             if (! $locked->isAwaitingDecision()) {
                 throw ValidationException::withMessages([
-                    'application' => __('admissions.decision.already_decided'),
+                    'application' => __('admissions.decision.invalid_state'),
                 ]);
             }
+
+            $locked->forceFill([
+                'status' => $outcome->applicationStatus(),
+                'assigned_officer_id' => $locked->assigned_officer_id ?? $officer->getKey(),
+            ])->save();
 
             /** @var AdmissionDecision $decision */
             $decision = AdmissionDecision::query()->create([
@@ -70,17 +68,10 @@ final class RecordAdmissionDecisionAction
                 'decided_at' => now(),
             ]);
 
-            $locked->forceFill([
-                'status' => $outcome->applicationStatus(),
-                // The first officer to act owns the application unless someone
-                // was already assigned to it.
-                'assigned_officer_id' => $locked->assigned_officer_id ?? $officer->getKey(),
-            ])->save();
-
             return $decision;
         });
 
-        $application->applicantUser?->notify(new ApplicationDecisionNotification($decision));
+        $application->applicant?->notify(new ApplicationDecisionNotification($application->fresh()));
 
         return $decision;
     }

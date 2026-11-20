@@ -12,12 +12,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * The recorded decision on an application (DATA_MODEL.md §3.2).
+ * The officer's decision on an application (DATA_MODEL.md §3.2).
  *
- * Rows are never edited: a decision is what the applicant was told, so a mistake
- * is corrected by a new application, not by rewriting the reason someone was
- * rejected for. `decided_by` is nullable because a staff account may later be
- * deleted; the reason code and timestamp survive that.
+ * Kept as its own row because it records who decided what and why, and the
+ * reason outlives any later change to the application's status.
  *
  * @property int $id
  * @property int $application_id
@@ -26,8 +24,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $notes
  * @property int|null $decided_by
  * @property Carbon $decided_at
- * @property Application|null $application
- * @property User|null $decidedBy
+ * @property-read Application|null $application
+ * @property-read User|null $decidedBy
  */
 class AdmissionDecision extends Model
 {

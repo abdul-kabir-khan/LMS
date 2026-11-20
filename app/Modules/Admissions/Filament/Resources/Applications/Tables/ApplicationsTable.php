@@ -8,10 +8,10 @@ use App\Modules\Admissions\Enums\ApplicationStatus;
 use App\Modules\Admissions\Filament\Resources\Applications\Actions\IssueOfferAction;
 use App\Modules\Admissions\Filament\Resources\Applications\Actions\RecordDecisionAction;
 use App\Modules\Admissions\Models\Application;
+use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
-use Filament\Actions\ViewAction;
 
 class ApplicationsTable
 {
@@ -19,44 +19,32 @@ class ApplicationsTable
     {
         return $table
             ->columns([
-                TextColumn::make('applicant.full_name')
-                    ->label(__('admissions.application.applicant'))
-                    ->state(fn (Application $record): string => $record->applicant?->fullName() ?? '')
-                    ->searchable(['first_name', 'last_name'])
-                    ->sortable(),
-
-                TextColumn::make('applicantUser.email')
+                TextColumn::make('applicant.name')
+                    ->label(__('admissions.application.name'))
+                    ->state(fn (Application $record): string => $record->applicant->name),
+                TextColumn::make('applicant.email')
                     ->label(__('admissions.application.email'))
-                    ->searchable()
-                    ->toggleable(),
-
+                    ->state(fn (Application $record): string => $record->applicant->email),
                 TextColumn::make('course.name')
                     ->label(__('admissions.application.course'))
-                    ->searchable()
-                    ->sortable(),
-
+                    ->state(fn (Application $record): string => $record->course->name),
                 TextColumn::make('submitted_at')
-                    ->label(__('admissions.application.submitted_on'))
-                    ->dateTime()
-                    ->sortable(),
-
+                    ->label(__('admissions.application.submitted_at'))
+                    ->dateTime(),
                 TextColumn::make('documents_count')
                     ->label(__('admissions.application.documents'))
                     ->counts('documents')
                     ->alignEnd(),
-
                 TextColumn::make('status')
-                    ->label(__('admissions.application.status_label'))
+                    ->label(__('admissions.application.status'))
                     ->badge()
                     ->sortable(),
             ])
             ->filters([
                 SelectFilter::make('status')
-                    ->label(__('admissions.application.status_label'))
+                    ->label(__('admissions.application.status'))
                     ->options(ApplicationStatus::class)
                     ->multiple()
-                    // The queue opens on what still needs a decision; officers
-                    // widen it to look at decided applications and offers.
                     ->default([
                         ApplicationStatus::Submitted->value,
                         ApplicationStatus::UnderReview->value,

@@ -14,7 +14,6 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
-
 use Illuminate\Database\Eloquent\Builder;
 
 class ApplicationResource extends Resource
@@ -57,7 +56,7 @@ class ApplicationResource extends Resource
     {
         /** @var Builder<Application> $query */
         $query = parent::getEloquentQuery()
-            ->with(['applicant', 'applicantUser', 'course', 'decision.decidedBy', 'offer.batch']);
+            ->with(['applicant', 'course', 'decision.decidedBy', 'offer.batch']);
 
         return $query;
     }
