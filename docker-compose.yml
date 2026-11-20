@@ -38,6 +38,11 @@ x-app: &app
     QUEUE_CONNECTION: redis
     SESSION_DRIVER: redis
     FILESYSTEM_DISK: s3
+    # Mail fits the same rule as the database: the host `.env` may point at
+    # 127.0.0.1 for `artisan serve`, which inside the container is the container.
+    MAIL_MAILER: smtp
+    MAIL_HOST: mailpit
+    MAIL_PORT: '1025'
     AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-imsminio}
     AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-imsminio-secret}
     AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
