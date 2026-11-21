@@ -34,6 +34,12 @@ final class InvoicePolicy
         return $user->can('finance.invoice.manage') && $this->withinBranch($user, $invoice);
     }
 
+    /** Voiding removes the invoice from what the student owes; it needs manage rights. */
+    public function void(User $user, Invoice $invoice): bool
+    {
+        return $user->can('finance.invoice.manage') && $this->withinBranch($user, $invoice);
+    }
+
     public function delete(User $user, Invoice $invoice): bool
     {
         return false;

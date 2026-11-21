@@ -132,7 +132,11 @@ class DiscountsTable
             ->visible(fn (Discount $record): bool => $record->status === DiscountStatus::Pending && auth()->user()?->can('finance.discount.approve'))
             ->action(function (array $data, Discount $record): void {
                 try {
-                    app(RejectDiscountAction::class)->handle($record, $data['rejection_note'] ?? '');
+                    app(RejectDiscountAction::class)->handle(
+                        $record,
+                        auth()->user() ?? throw new \RuntimeException('No authenticated actor.'),
+                        $data['rejection_note'] ?? '',
+                    );
 
                     Notification::make()
                         ->success()

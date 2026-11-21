@@ -19,6 +19,12 @@ use App\Modules\Academics\Policies\TimetableSessionPolicy;
 use App\Modules\Admissions\Models\AdmissionDecision;
 use App\Modules\Admissions\Models\Application;
 use App\Modules\Admissions\Policies\ApplicationPolicy;
+use App\Modules\Finance\Models\Discount;
+use App\Modules\Finance\Models\FeeAssignment;
+use App\Modules\Finance\Models\Invoice;
+use App\Modules\Finance\Models\InvoiceLine;
+use App\Modules\Finance\Policies\DiscountPolicy;
+use App\Modules\Finance\Policies\InvoicePolicy;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Observers\AuditObserver;
@@ -78,6 +84,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(StudentDocument::class, StudentDocumentPolicy::class);
         Gate::policy(Application::class, ApplicationPolicy::class);
 
+        Gate::policy(Invoice::class, InvoicePolicy::class);
+        Gate::policy(Discount::class, DiscountPolicy::class);
+
         // Super administrators bypass ability checks; their actions are audited.
         Gate::before(function (User $user): ?bool {
             return $user->isSuperAdmin() ? true : null;
@@ -108,6 +117,13 @@ class AppServiceProvider extends ServiceProvider
         Student::observe($observer);
         Guardian::observe($observer);
         StudentDocument::observe($observer);
+
+        // Money history: the fee snapshot, discounts and every invoice change must
+        // be traceable to an actor and a before/after diff.
+        FeeAssignment::observe($observer);
+        Discount::observe($observer);
+        Invoice::observe($observer);
+        InvoiceLine::observe($observer);
     }
 
     /**

@@ -15,9 +15,11 @@ use App\Modules\Finance\Enums\DiscountStatus;
 use App\Modules\Finance\Enums\DiscountType;
 use App\Modules\Finance\Enums\InvoiceStatus;
 use App\Modules\Finance\Models\Discount;
+use App\Modules\Finance\Models\FeeAssignment;
 use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Models\InvoiceLine;
 use App\Modules\Finance\Services\FinanceService;
+use App\Modules\Platform\Models\AuditLog;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
@@ -293,6 +295,45 @@ final class FinanceTest extends TestCase
         $invoice = app(FinanceService::class)->generateInvoice($enrollment);
 
         $this->assertSame(4_000_000, $invoice->amount_paisa);
+    }
+
+    public function test_voiding_an_invoice_requires_the_manage_permission(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        // Institute owners can view invoices but not manage them.
+        $owner = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $owner->assignRole('institute_owner');
+
+        $this->assertTrue(Gate::forUser($accountant)->allows('void', $invoice));
+        $this->assertFalse(Gate::forUser($owner)->allows('void', $invoice));
+    }
+
+    public function test_finance_writes_are_audited(): void
+    {
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $this->assertTrue(AuditLog::query()
+            ->where('entity_type', FeeAssignment::class)
+            ->where('action', FeeAssignment::class.'.created')
+            ->exists(), 'Creating a fee assignment must be audited.');
+
+        $this->assertTrue(AuditLog::query()
+            ->where('entity_type', Invoice::class)
+            ->where('entity_id', (string) $invoice->id)
+            ->where('action', Invoice::class.'.created')
+            ->exists(), 'Creating an invoice must be audited.');
     }
 
     public function test_inforcefor_finds_a_fee_structure_with_todays_effective_date(): void

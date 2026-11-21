@@ -14,6 +14,7 @@ use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
 
 class InvoicesTable
 {
@@ -84,8 +85,11 @@ class InvoicesTable
         return Action::make('void')
             ->label(__('finance.invoice.void'))
             ->icon('heroicon-o-ban')
-            ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Issued)
+            ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Issued
+                && auth()->user()?->can('void', $record) === true)
             ->action(function (Invoice $record): void {
+                Gate::authorize('void', $record);
+
                 $record->forceFill(['status' => InvoiceStatus::Void])->save();
 
                 Notification::make()
