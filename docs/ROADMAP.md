@@ -76,7 +76,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [ ] Public site: contact and FAQ pages
 - [x] Applicant registration with email verification — `/apply`, `/apply/login`, `/apply/status`, signed verification links and resend (2026-11-13)
 - [x] Application form with document upload and duplicate guard (2026-11-18)
-- [ ] Application status tracking for applicants
+- [x] Application status tracking for applicants (2026-11-21): decision reason and notes, decision date, offered deadline and date in the applicant's timezone, their own documents with a replacement window before a decision, earlier applications, actionable rejection, approval-without-offer copy, expired-offer recovery, update marker, and a fallback when a decided status has no decision row
 - [x] Admissions review queue, decision with reason codes, notifications (2026-11-19)
 - [x] Offers with seat hold and expiry job (2026-11-19)
 - [ ] Capacity enforcement under concurrency (atomic lock test)

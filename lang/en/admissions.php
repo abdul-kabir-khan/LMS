@@ -50,6 +50,13 @@ return [
         'decided_at' => 'Decided at',
         'decided_on' => 'Decided on',
         'not_provided' => 'Not provided',
+        'documents_locked' => 'Documents can no longer be changed because a decision has already been recorded.',
+        'document_replaced' => 'Your document has been replaced.',
+        'replace_document' => 'Replace document',
+        'replace_hint' => 'Attached the wrong file or an unreadable scan? You can replace a document until a decision is recorded.',
+        'earlier_applications' => 'Earlier applications',
+        'updated_since_last_visit' => 'This application changed since your last visit.',
+        'decision_missing' => 'A decision was recorded on this application but its details are unavailable. Please contact the admissions office.',
     ],
 
     'application_status' => [
@@ -85,6 +92,9 @@ return [
         'recorded' => 'Decision recorded.',
         'invalid_state' => 'This application is not waiting for a decision.',
         'reason_mismatch' => 'That reason does not belong to the chosen decision.',
+        'rejected_next_step' => 'If this was about your documents or your eligibility, you can apply again with corrected details.',
+        'apply_again' => 'Apply again',
+        'approved_waiting' => 'You meet the entry requirements. We will email you as soon as a seat is offered to you, so there is nothing you need to do right now.',
     ],
 
     'decision_outcome' => [
@@ -148,5 +158,6 @@ return [
         'accepted_note' => 'You accepted this offer. The admissions office will contact you about enrolment.',
         'declined_note' => 'You declined this offer.',
         'expired_note' => 'This offer has expired.',
+        'expired_recovery' => 'If you are still interested in this course, apply again for the next intake.',
     ],
 ];

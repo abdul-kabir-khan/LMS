@@ -25,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property ApplicationStatus $status
  * @property string $source
  * @property Carbon|null $submitted_at
+ * @property Carbon|null $applicant_viewed_at When the applicant last opened their status page.
  * @property int|null $assigned_officer_id
  * @property-read User|null $applicant
  * @property-read Applicant|null $applicantProfile

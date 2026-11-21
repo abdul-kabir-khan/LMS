@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Modules\Academics\Http\Controllers\PublicCatalogController;
 use App\Modules\Admissions\Http\Controllers\ApplicantApplicationController;
+use App\Modules\Admissions\Http\Controllers\ApplicantDocumentController;
 use App\Modules\Admissions\Http\Controllers\ApplicantOfferController;
 use App\Modules\Admissions\Http\Controllers\ApplicantRegistrationController;
 use App\Modules\Admissions\Http\Controllers\ApplicantSessionController;
@@ -52,6 +53,12 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/apply/application', [ApplicantApplicationController::class, 'store'])
         ->middleware(['verified', 'throttle:10,1'])
         ->name('applicant.application.store');
+
+    // A pending application's documents can still be corrected, and nothing else
+    // can: once a decision exists the reviewed documents are frozen.
+    Route::post('/apply/application/{application}/documents', [ApplicantDocumentController::class, 'store'])
+        ->middleware(['verified', 'throttle:10,1'])
+        ->name('applicant.documents.store');
 
     // Answering an offer is the applicant's one write after applying: throttled
     // so a stuck button cannot be hammered into a state change loop. The answer
