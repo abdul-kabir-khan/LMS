@@ -15,6 +15,7 @@ use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -42,6 +43,10 @@ final class ApplicantApplicationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Laravel no longer skips request forgery checks for unit tests, and
+        // these tests submit the applicant's form as a real POST.
+        $this->withoutMiddleware(PreventRequestForgery::class);
 
         $this->seed(RolesAndPermissionsSeeder::class);
         app(BranchContext::class)->clear();

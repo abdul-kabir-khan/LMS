@@ -11,6 +11,7 @@ use App\Modules\Platform\Support\BranchContext;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -30,6 +31,10 @@ final class ApplicantRegistrationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Laravel no longer skips request forgery checks for unit tests, and
+        // these tests post the registration, sign-in and resend forms.
+        $this->withoutMiddleware(PreventRequestForgery::class);
 
         $this->seed(RolesAndPermissionsSeeder::class);
         app(BranchContext::class)->clear();
