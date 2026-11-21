@@ -14,6 +14,7 @@ use App\Modules\Finance\Actions\RejectDiscountAction;
 use App\Modules\Finance\Enums\DiscountStatus;
 use App\Modules\Finance\Enums\DiscountType;
 use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Filament\Resources\Invoices\Pages\ListInvoices;
 use App\Modules\Finance\Models\Discount;
 use App\Modules\Finance\Models\FeeAssignment;
 use App\Modules\Finance\Models\Invoice;
@@ -25,8 +26,10 @@ use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 final class FinanceTest extends TestCase
@@ -315,6 +318,36 @@ final class FinanceTest extends TestCase
 
         $this->assertTrue(Gate::forUser($accountant)->allows('void', $invoice));
         $this->assertFalse(Gate::forUser($owner)->allows('void', $invoice));
+    }
+
+    public function test_a_paid_invoice_cannot_be_voided_from_the_invoice_table(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+        $invoice->forceFill(['status' => InvoiceStatus::Paid])->save();
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        $this->actingAs($accountant);
+        app(BranchContext::class)->set($invoice->branch_id);
+
+        // The action is hidden for a paid invoice, but a crafted payload can still
+        // reach its handler, which must refuse the write on its own.
+        $page = Livewire::test(ListInvoices::class)
+            ->assertActionHidden(TestAction::make('void')->table($invoice));
+
+        $action = $page->instance()->getTable()->getAction('void');
+
+        $this->assertNotNull($action, 'The void action must exist on the invoice table.');
+
+        $action->record($invoice)->call();
+
+        $this->assertSame(InvoiceStatus::Paid, $invoice->fresh()->status);
     }
 
     public function test_finance_writes_are_audited(): void

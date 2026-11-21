@@ -23,6 +23,7 @@ return [
         'issued_title' => 'Invoice :number issued.',
         'void' => 'Void',
         'voided' => 'Invoice voided.',
+        'not_voidable' => 'Only an issued invoice can be voided.',
         'amount' => 'Amount (PKR)',
         'amount_hint' => 'The authoritative total, derived from the fee assignment.',
         'status' => 'Status',

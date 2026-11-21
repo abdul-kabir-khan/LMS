@@ -90,6 +90,17 @@ class InvoicesTable
             ->action(function (Invoice $record): void {
                 Gate::authorize('void', $record);
 
+                // visible() only hides the button; a crafted request can still mount
+                // the action, so the status must be re-checked before writing.
+                if ($record->status !== InvoiceStatus::Issued) {
+                    Notification::make()
+                        ->danger()
+                        ->title(__('finance.invoice.not_voidable'))
+                        ->send();
+
+                    return;
+                }
+
                 $record->forceFill(['status' => InvoiceStatus::Void])->save();
 
                 Notification::make()
