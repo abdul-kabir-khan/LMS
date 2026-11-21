@@ -69,9 +69,12 @@ class FeeStructure extends Model
      */
     public static function inForceFor(int $courseId, CarbonInterface $at): ?self
     {
+        // effective_from is stored by the `date` cast as a full-day Carbon string
+        // (e.g. "2026-11-21 00:00:00" on SQLite), so compare against the
+        // at value as a datetime so a structure effective today is in force now.
         return static::query()
             ->where('course_id', $courseId)
-            ->where('effective_from', '<=', $at->toDateString())
+            ->where('effective_from', '<=', $at->toDateTimeString())
             ->orderByDesc('version')
             ->first();
     }

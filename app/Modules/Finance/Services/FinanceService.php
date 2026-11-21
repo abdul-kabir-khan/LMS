@@ -1,0 +1,308 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Finance\Services;
+
+use App\Modules\Academics\Models\Enrollment;
+use App\Modules\Finance\Enums\DiscountStatus;
+use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Models\Discount;
+use App\Modules\Finance\Models\FeeAssignment;
+use App\Modules\Finance\Models\Invoice;
+use App\Modules\Finance\Models\InvoiceLine;
+use App\Modules\Platform\Services\SequenceAllocator;
+use App\Support\Money;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Money operations for an enrollment: fee assignment snapshot, discount approval,
+ * and idempotent invoice generation (ROADMAP Phase 4, slice 1).
+ *
+ * Amounts are stored, not recomputed later (ADR-011). The invoice is derived from
+ * the fee assignment, which is derived from the enrollment's locked fee, which is
+ * derived from the fee structure version in force at enrollment (ADR-013).
+ */
+final class FinanceService
+{
+    public function __construct(
+        private readonly SequenceAllocator $sequences,
+    ) {}
+
+    /**
+     * Snapshot the enrollment's agreed fee into a fee assignment.
+     *
+     * Idempotent per enrollment: re-running for an enrollment that already has an
+     * assignment returns the existing one rather than duplicating it.
+     */
+    public function assignFeeFor(Enrollment $enrollment): FeeAssignment
+    {
+        return DB::transaction(function () use ($enrollment): FeeAssignment {
+            $existing = FeeAssignment::withoutBranchScope(fn () => FeeAssignment::query()
+                ->where('enrollment_id', $enrollment->getKey())
+                ->first());
+
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $base = $enrollment->fee_paisa;
+            $feeStructure = $enrollment->feeStructure;
+
+            return FeeAssignment::create([
+                'branch_id' => $enrollment->branch_id,
+                'enrollment_id' => $enrollment->getKey(),
+                'fee_structure_id' => $feeStructure?->getKey(),
+                'base_paisa' => $base,
+                'discount_paisa' => 0,
+                'payable_paisa' => $base,
+                'plan' => ['key' => 'full'],
+            ]);
+        });
+    }
+
+    /**
+     * Approve a pending discount request and write the approved amount into the
+     * fee assignment, so the invoice balance reflects the agreed discount.
+     *
+     * The approved amount is stored on the fee assignment; it is never recomputed
+     * from the discount request later (ADR-011). A request can be approved only
+     * once.
+     *
+     * @param  Discount  $discount  must be pending
+     */
+    public function approveDiscount(Discount $discount, Model $approver): FeeAssignment
+    {
+        if (! $discount->isPending()) {
+            throw new \InvalidArgumentException('Only a pending discount can be approved.');
+        }
+
+        return DB::transaction(function () use ($discount, $approver): FeeAssignment {
+            $discount->forceFill([
+                'status' => DiscountStatus::Approved,
+                'approved_by' => $approver->getKey(),
+            ])->save();
+
+            $assignment = $this->assignmentForEnrollment($discount->enrollment_id);
+
+            $discountAmount = $this->resolvedDiscountAmount($discount, $assignment->base_paisa);
+
+            $assignment->forceFill([
+                'discount_paisa' => $discountAmount,
+                'payable_paisa' => max(0, $assignment->base_paisa - $discountAmount),
+            ])->save();
+
+            return $assignment;
+        });
+    }
+
+    /**
+     * Reject a pending discount request.
+     *
+     * @param  Discount  $discount  must be pending
+     */
+    public function rejectDiscount(Discount $discount, Model $actor, string $note = ''): void
+    {
+        if (! $discount->isPending()) {
+            throw new \InvalidArgumentException('Only a pending discount can be rejected.');
+        }
+
+        DB::transaction(function () use ($discount, $actor, $note): void {
+            $discount->forceFill([
+                'status' => DiscountStatus::Rejected,
+                'approved_by' => $actor->getKey(),
+                'rejection_note' => $note,
+            ])->save();
+        });
+    }
+
+    /**
+     * Generate an invoice for an enrollment, idempotently per `(enrollment_id, plan_key)`.
+     *
+     * If an issued/paid invoice already exists for that enrollment + plan, it is
+     * returned. If only a draft exists, it is completed. Otherwise a new invoice is
+     * created with lines derived from the fee assignment, issued with a sequential
+     * number, and the fee assignment's payable amount is the authoritative total.
+     *
+     * For slice 1 the only supported plan is `full`, which issues one invoice for
+     * the entire payable balance. Installments are a later slice.
+     */
+    public function generateInvoice(
+        Enrollment $enrollment,
+        bool $issue = true,
+        ?CarbonInterface $issuedAt = null,
+        ?CarbonInterface $dueDate = null,
+        string $planKey = 'full',
+    ): Invoice {
+        $assignment = $this->assignmentForEnrollment($enrollment->getKey());
+
+        $existing = Invoice::withoutBranchScope(fn () => Invoice::query()
+            ->where('enrollment_id', $enrollment->getKey())
+            ->where('plan_key', $planKey)
+            ->first());
+
+        if ($existing !== null) {
+            return $this->ensureIssued($existing, $issue, $issuedAt, $dueDate, $assignment);
+        }
+
+        return DB::transaction(function () use ($enrollment, $assignment, $issue, $issuedAt, $dueDate, $planKey): Invoice {
+            $number = $issue ? $this->numberForEnrollment($enrollment) : null;
+
+            $invoice = Invoice::create([
+                'branch_id' => $enrollment->branch_id,
+                'enrollment_id' => $enrollment->getKey(),
+                'number' => $number,
+                'issued_at' => $issuedAt?->toDateString() ?? now()->toDateString(),
+                'due_date' => $dueDate?->toDateString() ?? now()->addDays(30)->toDateString(),
+                'amount_paisa' => $assignment->payable_paisa,
+                'status' => $issue ? InvoiceStatus::Issued : InvoiceStatus::Draft,
+                'plan_key' => $planKey,
+            ]);
+
+            $this->addLinesFor($invoice, $assignment);
+
+            return $invoice->fresh(['lines', 'feeAssignment']);
+        });
+    }
+
+    /**
+     * Generate an invoice number for an enrollment using its branch code.
+     *
+     * @param  Enrollment  $enrollment  must have its branch loaded or accessible via branch_id
+     */
+    private function numberForEnrollment(Enrollment $enrollment): string
+    {
+        if (! $enrollment->relationLoaded('branch')) {
+            $enrollment->load('branch');
+        }
+
+        $branch = $enrollment->branch;
+        $branchCode = $branch !== null ? $branch->code : 'XX';
+
+        $seq = $this->sequences->next("invoice_number:{$branchCode}");
+
+        return 'INV-'.$branchCode.'-'.str_pad((string) $seq, 5, '0', STR_PAD_LEFT);
+    }
+
+    /** @return Collection<int, Invoice> */
+    public function outstandingFor(Enrollment $enrollment): Collection
+    {
+        return Invoice::where('enrollment_id', $enrollment->getKey())
+            ->whereNotIn('status', [InvoiceStatus::Paid->value, InvoiceStatus::Void->value])
+            ->get();
+    }
+
+    private function assignmentForEnrollment(int $enrollmentId): FeeAssignment
+    {
+        $assignment = FeeAssignment::withoutBranchScope(fn () => FeeAssignment::query()
+            ->where('enrollment_id', $enrollmentId)
+            ->first());
+
+        if ($assignment === null) {
+            throw new \RuntimeException('No fee assignment exists for this enrollment.');
+        }
+
+        return $assignment;
+    }
+
+    /**
+     * Resolve a discount's approved paisa amount.
+     *
+     * A fixed discount is taken as-is. A percentage discount is computed against the
+     * base and rounded half-up to the paisa; the result is stored so it never drifts
+     * (ADR-011).
+     */
+    private function resolvedDiscountAmount(Discount $discount, int $basePaisa): int
+    {
+        if ($discount->isFixed()) {
+            return min($discount->amount(), $basePaisa);
+        }
+
+        // value_paisa stores the percentage in paisa (e.g. 1000 == 10.00%).
+        $percent = $discount->amount() / 100;
+
+        return (int) Money::fromPaisa($basePaisa)
+            ->percentage((string) $percent)
+            ->toPaisa();
+    }
+
+    private function addLinesFor(Invoice $invoice, FeeAssignment $assignment): void
+    {
+        $structure = $assignment->feeStructure;
+        $payable = $assignment->payable_paisa;
+
+        if ($structure !== null && ! empty($structure->components)) {
+            $remaining = $payable;
+
+            foreach ($structure->components as $component) {
+                $amount = (int) ($component['amount_paisa'] ?? 0);
+                $lineTotal = min($amount, $remaining);
+
+                InvoiceLine::create([
+                    'invoice_id' => $invoice->getKey(),
+                    'description' => $component['name'] ?? 'Fee component',
+                    'quantity' => 1,
+                    'unit_paisa' => $lineTotal,
+                    'total_paisa' => $lineTotal,
+                ]);
+
+                $remaining -= $lineTotal;
+            }
+
+            // If the structure components did not fully consume the payable amount
+            // (for example because a discount reduced it below the structure total),
+            // close the gap with a balance line so the lines always sum to the
+            // invoice total (ADR-013).
+            if ($remaining > 0) {
+                InvoiceLine::create([
+                    'invoice_id' => $invoice->getKey(),
+                    'description' => 'Course fee balance',
+                    'quantity' => 1,
+                    'unit_paisa' => $remaining,
+                    'total_paisa' => $remaining,
+                ]);
+            }
+
+            return;
+        }
+
+        InvoiceLine::create([
+            'invoice_id' => $invoice->getKey(),
+            'description' => 'Course fee',
+            'quantity' => 1,
+            'unit_paisa' => $payable,
+            'total_paisa' => $payable,
+        ]);
+    }
+
+    private function ensureIssued(
+        Invoice $invoice,
+        bool $issue,
+        ?CarbonInterface $issuedAt,
+        ?CarbonInterface $dueDate,
+        FeeAssignment $assignment,
+    ): Invoice {
+        if ($issue && ! $invoice->isSettled()) {
+            $issuedAt = $issuedAt ?? now();
+            $dueDate = $dueDate ?? now()->addDays(30);
+
+            $invoice->forceFill([
+                'issued_at' => $issuedAt->toDateString(),
+                'due_date' => $dueDate->toDateString(),
+                'amount_paisa' => $assignment->payable_paisa,
+                'status' => InvoiceStatus::Issued,
+            ])->save();
+
+            if ($invoice->number === null) {
+                $invoice->forceFill([
+                    'number' => $this->numberForEnrollment($invoice->enrollment),
+                ])->save();
+            }
+        }
+
+        return $invoice->fresh(['lines', 'feeAssignment', 'branch', 'enrollment.branch']);
+    }
+}

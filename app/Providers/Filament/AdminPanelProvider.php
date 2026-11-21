@@ -80,6 +80,10 @@ class AdminPanelProvider extends PanelProvider
                 in: app_path('Modules/Students/Filament/Resources'),
                 for: 'App\\Modules\\Students\\Filament\\Resources',
             )
+            ->discoverResources(
+                in: app_path('Modules/Finance/Filament/Resources'),
+                for: 'App\\Modules\\Finance\\Filament\\Resources',
+            )
             ->discoverPages(
                 in: app_path('Modules/Platform/Filament/Pages'),
                 for: 'App\\Modules\\Platform\\Filament\\Pages',

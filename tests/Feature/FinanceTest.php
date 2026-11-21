@@ -1,0 +1,377 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Modules\Academics\Models\Batch;
+use App\Modules\Academics\Models\Course;
+use App\Modules\Academics\Models\Enrollment;
+use App\Modules\Academics\Models\FeeStructure;
+use App\Modules\Academics\Services\EnrollmentService;
+use App\Modules\Finance\Actions\ApproveDiscountAction;
+use App\Modules\Finance\Actions\RejectDiscountAction;
+use App\Modules\Finance\Enums\DiscountStatus;
+use App\Modules\Finance\Enums\DiscountType;
+use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Models\Discount;
+use App\Modules\Finance\Models\Invoice;
+use App\Modules\Finance\Models\InvoiceLine;
+use App\Modules\Finance\Services\FinanceService;
+use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Models\User;
+use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Models\Student;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
+use Tests\TestCase;
+
+final class FinanceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app(BranchContext::class)->clear();
+    }
+
+    public function test_fee_assignment_snapshots_the_enrollment_fee_and_structure(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment, $feeStructure] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $this->assertSame($enrollment->id, $assignment->enrollment_id);
+        $this->assertSame($feeStructure->id, $assignment->fee_structure_id);
+        $this->assertSame(5_000_000, $assignment->base_paisa);
+        $this->assertSame(0, $assignment->discount_paisa);
+        $this->assertSame(5_000_000, $assignment->payable_paisa);
+    }
+
+    public function test_fee_assignment_is_idempotent_per_enrollment(): void
+    {
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 3_000_000);
+
+        $first = app(FinanceService::class)->assignFeeFor($enrollment);
+        $second = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $this->assertSame($first->id, $second->id);
+    }
+
+    public function test_invoice_is_generated_idempotently_per_enrollment_and_plan(): void
+    {
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 4_000_000);
+
+        app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $first = app(FinanceService::class)->generateInvoice($enrollment);
+        $second = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame($first->number, $second->number);
+        $this->assertSame(InvoiceStatus::Issued, $first->status);
+    }
+
+    public function test_invoice_amount_equals_the_sum_of_its_lines(): void
+    {
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $this->assertSame(
+            $assignment->payable_paisa,
+            $invoice->amount_paisa,
+            'The invoice total must match the payable amount on the fee assignment.',
+        );
+
+        $lineTotal = $invoice->lines->sum(fn (InvoiceLine $line): int => $line->total_paisa);
+
+        $this->assertSame($invoice->amount_paisa, $lineTotal, 'The invoice total must equal the sum of its lines.');
+    }
+
+    public function test_an_unpriced_enrollment_generates_a_zero_invoice(): void
+    {
+        $branch = $this->branch();
+        $course = Course::factory()->create(['branch_id' => $branch->id, 'fee_total_paisa' => 0]);
+        $feeStructure = FeeStructure::factory()->create([
+            'course_id' => $course->id,
+            'version' => 1,
+            'total_paisa' => 0,
+            'effective_from' => now()->toDateString(),
+        ]);
+        $batchCode = 'FIN-'.str_pad((string) ($course->id), 3, '0', STR_PAD_LEFT);
+        $batch = $this->batch($branch, $course, $batchCode);
+        $student = $this->activeStudent($branch);
+
+        $enrollment = app(EnrollmentService::class)->enroll(
+            $student,
+            $batch,
+        );
+
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $this->assertSame(0, $assignment->base_paisa);
+        $this->assertSame(0, $assignment->payable_paisa);
+
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $this->assertSame(0, $invoice->amount_paisa);
+        $this->assertSame(0, $invoice->lines->sum(fn (InvoiceLine $line): int => $line->total_paisa));
+    }
+
+    public function test_a_discount_request_can_be_approved_and_applied_to_the_assignment(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment, $feeStructure] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $approver = User::factory()->create();
+        $approver->assignRole('accountant');
+
+        $discount = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Fixed,
+            'value_paisa' => 500_000,
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        app(ApproveDiscountAction::class)->handle($discount, $approver);
+
+        $assignment->refresh();
+
+        $this->assertSame(DiscountStatus::Approved, $discount->fresh()->status);
+        $this->assertSame(500_000, $assignment->discount_paisa);
+        $this->assertSame(4_500_000, $assignment->payable_paisa);
+    }
+
+    public function test_a_percentage_discount_is_resolved_against_the_base_and_stored(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 3_000_000);
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $approver = User::factory()->create();
+        $approver->assignRole('accountant');
+
+        $discount = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Percent,
+            'value_paisa' => 1000, // 10.00%
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        app(ApproveDiscountAction::class)->handle($discount, $approver);
+
+        $assignment->refresh();
+
+        $this->assertSame(DiscountStatus::Approved, $discount->fresh()->status);
+        $this->assertSame(300_000, $assignment->discount_paisa);
+        $this->assertSame(2_700_000, $assignment->payable_paisa);
+    }
+
+    public function test_a_percentage_discount_rounds_half_up_to_the_paisa(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_001); // 10,000.01 rupees
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $approver = User::factory()->create();
+        $approver->assignRole('accountant');
+
+        $discount = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Percent,
+            'value_paisa' => 750, // 7.50%
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        app(ApproveDiscountAction::class)->handle($discount, $approver);
+
+        $assignment->refresh();
+
+        $this->assertSame(75_000, $assignment->discount_paisa);
+        $this->assertSame(925_001, $assignment->payable_paisa);
+    }
+
+    public function test_only_an_accountant_can_approve_a_discount(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $discount = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Fixed,
+            'value_paisa' => 100_000,
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        $instructor = User::factory()->create();
+        $instructor->assignRole('instructor');
+
+        $this->assertFalse(Gate::forUser($instructor)->allows('approve', $discount));
+    }
+
+    public function test_a_discount_request_can_be_rejected(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $actor = User::factory()->create();
+        $actor->assignRole('accountant');
+
+        $discount = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Fixed,
+            'value_paisa' => 100_000,
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        app(RejectDiscountAction::class)->handle($discount, $actor, 'Not approved for this intake.');
+
+        $this->assertSame(DiscountStatus::Rejected, $discount->fresh()->status);
+        $this->assertSame('Not approved for this intake.', $discount->fresh()->rejection_note);
+        $this->assertSame(0, $assignment->refresh()->discount_paisa);
+    }
+
+    public function test_invoice_numbering_is_sequential_per_branch(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        $branch = $this->branch();
+
+        [$enrollmentA] = $this->enrollmentWithFee($branch, totalPaisa: 1_000_000);
+        [$enrollmentB] = $this->enrollmentWithFee($branch, totalPaisa: 2_000_000);
+
+        app(FinanceService::class)->assignFeeFor($enrollmentA);
+        app(FinanceService::class)->assignFeeFor($enrollmentB);
+
+        $invoiceA = app(FinanceService::class)->generateInvoice($enrollmentA);
+        $invoiceB = app(FinanceService::class)->generateInvoice($enrollmentB);
+
+        $this->assertMatchesRegularExpression('/^INV-'.preg_quote($branch->code).'-\d{5}$/', $invoiceA->number);
+        $this->assertMatchesRegularExpression('/^INV-'.preg_quote($branch->code).'-\d{5}$/', $invoiceB->number);
+        $this->assertGreaterThan($invoiceA->number, $invoiceB->number);
+    }
+
+    public function test_an_approved_discount_reflows_into_the_issued_invoice_balance(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        // Approve the discount before issuing the invoice so the invoice reflects it.
+        $approver = User::factory()->create();
+        $approver->assignRole('accountant');
+
+        $discount = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Fixed,
+            'value_paisa' => 1_000_000,
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        app(ApproveDiscountAction::class)->handle($discount, $approver);
+
+        $assignment->refresh();
+        $this->assertSame(4_000_000, $assignment->payable_paisa);
+
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $this->assertSame(4_000_000, $invoice->amount_paisa);
+    }
+
+    public function test_inforcefor_finds_a_fee_structure_with_todays_effective_date(): void
+    {
+        $branch = $this->branch();
+        $course = Course::factory()->create(['branch_id' => $branch->id, 'fee_total_paisa' => 5_000_000]);
+        $today = now()->toDateString();
+        $feeStructure = FeeStructure::create([
+            'course_id' => $course->id,
+            'version' => 1,
+            'total_paisa' => 5_000_000,
+            'effective_from' => $today,
+        ]);
+
+        $batchCode = 'FIN-'.str_pad((string) ($course->id), 3, '0', STR_PAD_LEFT);
+        $batch = $this->batch($branch, $course, $batchCode);
+        $student = $this->activeStudent($branch);
+
+        app(EnrollmentService::class)->enroll(
+            $student,
+            $batch,
+        );
+
+        $found = FeeStructure::inForceFor($course->id, now());
+
+        $this->assertNotNull($found, 'inForceFor should find a fee structure whose effective_from is today.');
+        $this->assertSame($feeStructure->id, $found->id);
+        $this->assertSame($today, $found->effective_from->toDateString());
+    }
+
+    /** @return array{Enrollment, FeeStructure} */
+    private function enrollmentWithFee(
+        ?Branch $branch = null,
+        int $totalPaisa = 5_000_000,
+    ): array {
+        $branch ??= $this->branch();
+        $course = Course::factory()->create([
+            'branch_id' => $branch->id,
+            'fee_total_paisa' => $totalPaisa,
+        ]);
+        $feeStructure = FeeStructure::factory()->create([
+            'course_id' => $course->id,
+            'version' => 1,
+            'total_paisa' => $totalPaisa,
+            'effective_from' => now()->toDateString(),
+        ]);
+        $batchCode = 'FIN-'.str_pad((string) ($course->id), 3, '0', STR_PAD_LEFT);
+        $batch = $this->batch($branch, $course, $batchCode);
+        $student = $this->activeStudent($branch);
+
+        $enrollment = app(EnrollmentService::class)->enroll(
+            $student,
+            $batch,
+        );
+
+        return [$enrollment, $feeStructure];
+    }
+
+    private function branch(): Branch
+    {
+        return Branch::factory()->create(['code' => 'FIN']);
+    }
+
+    private function batch(Branch $branch, Course $course, string $code): Batch
+    {
+        return Batch::factory()->create([
+            'branch_id' => $branch->id,
+            'course_id' => $course->id,
+            'code' => $code,
+            'capacity' => 20,
+            'status' => 'planned',
+        ]);
+    }
+
+    private function activeStudent(Branch $branch): Student
+    {
+        return Student::factory()->create([
+            'branch_id' => $branch->id,
+            'status' => 'active',
+        ]);
+    }
+}

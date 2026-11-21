@@ -1,0 +1,56 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Finance\Policies;
+
+use App\Modules\Finance\Models\Invoice;
+use App\Modules\Platform\Models\User;
+
+/**
+ * Invoices are financial history: they are viewed and managed by branch staff and
+ * accountants, never deleted. Settling an invoice is a paid/void transition, not a
+ * deletion — that belongs to a later slice (payments + ledger).
+ */
+final class InvoicePolicy
+{
+    public function viewAny(User $user): bool
+    {
+        return $user->can('finance.invoice.view');
+    }
+
+    public function view(User $user, Invoice $invoice): bool
+    {
+        return $user->can('finance.invoice.view') && $this->withinBranch($user, $invoice);
+    }
+
+    public function create(User $user): bool
+    {
+        return $user->can('finance.invoice.manage');
+    }
+
+    public function update(User $user, Invoice $invoice): bool
+    {
+        return $user->can('finance.invoice.manage') && $this->withinBranch($user, $invoice);
+    }
+
+    public function delete(User $user, Invoice $invoice): bool
+    {
+        return false;
+    }
+
+    public function deleteAny(User $user): bool
+    {
+        return false;
+    }
+
+    public function forceDelete(User $user, Invoice $invoice): bool
+    {
+        return false;
+    }
+
+    private function withinBranch(User $user, Invoice $invoice): bool
+    {
+        return $user->isSuperAdmin() || $user->branch_id === $invoice->branch_id;
+    }
+}

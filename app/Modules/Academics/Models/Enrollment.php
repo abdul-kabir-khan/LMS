@@ -6,6 +6,7 @@ namespace App\Modules\Academics\Models;
 
 use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Admissions\Models\Application;
+use App\Modules\Finance\Models\Invoice;
 use App\Modules\Platform\Concerns\BelongsToBranch;
 use App\Modules\Students\Models\Student;
 use App\Support\Money;
@@ -13,6 +14,7 @@ use Database\Factories\EnrollmentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -95,6 +97,12 @@ class Enrollment extends Model
     public function fee(): ?Money
     {
         return $this->fee_paisa === null ? null : Money::fromPaisa($this->fee_paisa);
+    }
+
+    /** @return HasOne<Invoice, $this> */
+    public function invoice(): HasOne
+    {
+        return $this->hasOne(Invoice::class);
     }
 
     public function occupiesSeat(): bool
