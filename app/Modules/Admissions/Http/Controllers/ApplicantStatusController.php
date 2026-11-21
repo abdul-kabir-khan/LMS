@@ -27,6 +27,8 @@ class ApplicantStatusController
             'user' => $user,
             'applicant' => $applicant,
             'application' => $application,
+            // Timestamps are stored in UTC; the applicant sees them on their own clock.
+            'timezone' => $user->timezone ?? config('app.timezone'),
         ]);
     }
 }

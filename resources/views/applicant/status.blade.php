@@ -50,7 +50,7 @@
                     <div class="flex justify-between gap-4">
                         <dt class="text-slate-500">{{ __('admissions.application.submitted_on') }}</dt>
                         <dd class="text-end font-medium text-slate-900">
-                            {{ $application->submitted_at?->toFormattedDateString() ?? __('admissions.application.not_submitted_yet') }}
+                            {{ $application->submitted_at?->copy()->setTimezone($timezone)->toFormattedDateString() ?? __('admissions.application.not_submitted_yet') }}
                         </dd>
                     </div>
                 </dl>
@@ -70,26 +70,21 @@
                                 <dd class="text-end font-medium text-slate-900">{{ $offer->batch?->start_date?->toFormattedDateString() }}</dd>
                             </div>
                             <div class="flex justify-between gap-4">
-                                <dt class="text-slate-500">{{ __('admissions.offer.expires_on') }}</dt>
-                                <dd class="text-end font-medium text-slate-900">{{ $offer->expires_at->toFormattedDateString() }}</dd>
+                                <dt class="text-slate-500">{{ __('admissions.offer.expires_at') }}</dt>
+                                <dd class="text-end font-medium text-slate-900">{{ $offer->expires_at->copy()->setTimezone($timezone)->format('M j, Y, g:i A') }}</dd>
                             </div>
                         </dl>
 
                         @if ($offer->isPending())
                             <p class="mt-4 text-sm leading-relaxed text-slate-600">{{ __('admissions.offer.applicant_intro') }}</p>
+                            {{-- The answer is confirmed on its own page: a decline is final. --}}
                             <div class="mt-4 flex flex-wrap gap-3">
-                                <form method="POST" action="{{ route('applicant.offer.accept', $offer) }}">
-                                    @csrf
-                                    <button type="submit" class="inline-flex rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
-                                        {{ __('admissions.offer.accept') }}
-                                    </button>
-                                </form>
-                                <form method="POST" action="{{ route('applicant.offer.decline', $offer) }}">
-                                    @csrf
-                                    <button type="submit" class="inline-flex rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                                        {{ __('admissions.offer.decline') }}
-                                    </button>
-                                </form>
+                                <a href="{{ route('applicant.offer.confirm', ['offer' => $offer, 'answer' => 'accept']) }}" class="inline-flex rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">
+                                    {{ __('admissions.offer.accept') }}
+                                </a>
+                                <a href="{{ route('applicant.offer.confirm', ['offer' => $offer, 'answer' => 'decline']) }}" class="inline-flex rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                                    {{ __('admissions.offer.decline') }}
+                                </a>
                             </div>
                         @elseif ($offer->isAccepted())
                             <p class="mt-4 text-sm text-emerald-700">{{ __('admissions.offer.accepted_note') }}</p>
@@ -111,7 +106,7 @@
                             </div>
                             <div class="flex justify-between gap-4">
                                 <dt class="text-slate-500">{{ __('admissions.application.decided_on') }}</dt>
-                                <dd class="text-end font-medium text-slate-900">{{ $application->decision->decided_at->toFormattedDateString() }}</dd>
+                                <dd class="text-end font-medium text-slate-900">{{ $application->decision->decided_at->copy()->setTimezone($timezone)->toFormattedDateString() }}</dd>
                             </div>
                             @if (filled($application->decision->notes))
                                 <div>

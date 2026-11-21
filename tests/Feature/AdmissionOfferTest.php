@@ -16,6 +16,7 @@ use App\Modules\Admissions\Enums\ApplicationStatus;
 use App\Modules\Admissions\Enums\DecisionOutcome;
 use App\Modules\Admissions\Enums\DecisionReason;
 use App\Modules\Admissions\Jobs\ExpireOffers;
+use App\Modules\Admissions\Models\AdmissionDecision;
 use App\Modules\Admissions\Models\Application;
 use App\Modules\Admissions\Models\Offer;
 use App\Modules\Admissions\Notifications\ApplicationDecisionNotification;
@@ -243,6 +244,76 @@ class AdmissionOfferTest extends TestCase
             $this->assertArrayHasKey('batch_id', $exception->errors());
             $this->assertSame(1, Offer::count());
         }
+    }
+
+    public function test_answering_an_offer_is_read_back_before_it_is_posted(): void
+    {
+        $offer = $this->approve();
+
+        $this->actingAs($this->applicantUser)
+            ->get(route('applicant.offer.confirm', ['offer' => $offer, 'answer' => 'decline']))
+            ->assertOk()
+            ->assertSee(__('admissions.offer.confirm.decline_body'))
+            ->assertSee(route('applicant.offer.decline', $offer))
+            ->assertSee(__('admissions.offer.confirm.cancel'));
+
+        $offer->refresh();
+
+        $this->assertTrue($offer->isPending(), 'Showing the page must not answer the offer.');
+        $this->assertSame(ApplicationStatus::OfferIssued, $offer->application->refresh()->status);
+    }
+
+    public function test_the_confirmation_page_is_not_available_for_someone_elses_offer(): void
+    {
+        $offer = $this->approve();
+
+        $this->actingAs(User::factory()->create(['branch_id' => $this->branch->id]))
+            ->get(route('applicant.offer.confirm', ['offer' => $offer, 'answer' => 'accept']))
+            ->assertNotFound();
+    }
+
+    public function test_the_confirmation_page_is_not_offered_once_the_offer_is_gone(): void
+    {
+        $offer = $this->approve();
+        $offer->forceFill(['expires_at' => now()->subDay()])->save();
+
+        $this->actingAs($this->applicantUser)
+            ->get(route('applicant.offer.confirm', ['offer' => $offer, 'answer' => 'accept']))
+            ->assertRedirect(route('applicant.status'))
+            ->assertSessionHasErrors('offer');
+    }
+
+    public function test_the_status_page_renders_dates_on_the_applicants_clock(): void
+    {
+        $offer = $this->approve();
+
+        // 02:30 UTC is 07:30 in Karachi, where the applicant's account lives.
+        $offer->forceFill(['expires_at' => '2026-11-22 02:30:00'])->save();
+
+        $this->actingAs($this->applicantUser)
+            ->get(route('applicant.status'))
+            ->assertOk()
+            ->assertSee('Nov 22, 2026, 7:30 AM')
+            ->assertDontSee('2:30 AM');
+    }
+
+    public function test_the_status_page_renders_the_decision_date_on_the_applicants_clock(): void
+    {
+        app(RecordAdmissionDecisionAction::class)->handle(
+            $this->application->refresh(),
+            DecisionOutcome::Rejected,
+            DecisionReason::NotEligible,
+            $this->officer,
+        );
+
+        // Late evening in UTC is already the next day in Karachi.
+        AdmissionDecision::query()->update(['decided_at' => '2026-11-20 21:00:00']);
+
+        $this->actingAs($this->applicantUser)
+            ->get(route('applicant.status'))
+            ->assertOk()
+            ->assertSee('Nov 21, 2026')
+            ->assertDontSee('Nov 20, 2026');
     }
 
     public function test_the_applicant_can_accept_their_offer(): void

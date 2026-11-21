@@ -54,7 +54,13 @@ Route::middleware('auth')->group(function (): void {
         ->name('applicant.application.store');
 
     // Answering an offer is the applicant's one write after applying: throttled
-    // so a stuck button cannot be hammered into a state change loop.
+    // so a stuck button cannot be hammered into a state change loop. The answer
+    // is read back on its own page first, because a decline is final.
+    Route::get('/apply/offer/{offer}/confirm/{answer}', [ApplicantOfferController::class, 'confirm'])
+        ->middleware('verified')
+        ->whereIn('answer', ['accept', 'decline'])
+        ->name('applicant.offer.confirm');
+
     Route::post('/apply/offer/{offer}/accept', [ApplicantOfferController::class, 'accept'])
         ->middleware(['verified', 'throttle:10,1'])
         ->name('applicant.offer.accept');

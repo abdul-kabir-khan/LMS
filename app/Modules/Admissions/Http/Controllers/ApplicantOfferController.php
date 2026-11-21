@@ -9,6 +9,7 @@ use App\Modules\Admissions\Models\Offer;
 use App\Modules\Platform\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\View\View;
 
 /**
  * The applicant's answer to an offer (FR-ADM-06).
@@ -16,6 +17,9 @@ use Illuminate\Http\Request;
  * Ownership is checked before anything else, and someone else's offer is
  * reported as missing rather than forbidden: an applicant must not be able to
  * tell whether a given offer exists.
+ *
+ * The answer is given on a confirmation page because declining releases the seat
+ * for good: a stray tap on the status page must not cost the applicant a place.
  */
 final class ApplicantOfferController
 {
@@ -27,6 +31,33 @@ final class ApplicantOfferController
     public function decline(Request $request, Offer $offer, RespondToOfferAction $action): RedirectResponse
     {
         return $this->respond($request, $offer, fn (): Offer => $action->decline($offer));
+    }
+
+    /**
+     * Shows what the chosen answer will do before it is posted.
+     */
+    public function confirm(Request $request, Offer $offer, string $answer): View|RedirectResponse
+    {
+        abort_unless(in_array($answer, ['accept', 'decline'], true), 404);
+
+        $user = $request->user();
+
+        abort_unless($user instanceof User, 403);
+
+        abort_unless($offer->application?->applicant_user_id === $user->getKey(), 404);
+
+        // Nothing left to confirm: the offer was answered or its deadline passed.
+        if (! $offer->isPending()) {
+            return redirect()
+                ->route('applicant.status')
+                ->withErrors(['offer' => __('admissions.offer.cannot_respond')]);
+        }
+
+        return view('applicant.offer-confirm', [
+            'offer' => $offer,
+            'answer' => $answer,
+            'timezone' => $user->timezone ?? config('app.timezone'),
+        ]);
     }
 
     /**
