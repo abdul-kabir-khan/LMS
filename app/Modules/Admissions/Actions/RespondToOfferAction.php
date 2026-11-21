@@ -16,6 +16,10 @@ use Illuminate\Validation\ValidationException;
  * and the two response timestamps. The row is locked for the duration of the
  * write so an answer arriving at the same moment as the expiry job is a race
  * with one winner, not two silent writes.
+ *
+ * Accepting is also where the applicant becomes a student: conversion runs in
+ * the same transaction, so an acceptance that cannot take its seat is rolled
+ * back rather than leaving an answer with nothing behind it.
  */
 final class RespondToOfferAction
 {
@@ -31,7 +35,13 @@ final class RespondToOfferAction
                 'accepted_at' => now(),
             ])->save();
 
-            $locked->application?->forceFill(['status' => ApplicationStatus::Accepted])->save();
+            $application = $locked->application;
+
+            $application?->forceFill(['status' => ApplicationStatus::Accepted])->save();
+
+            if ($application !== null) {
+                app(ConvertApplicationToStudentAction::class)->handle($application);
+            }
         });
     }
 

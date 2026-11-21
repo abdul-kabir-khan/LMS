@@ -1,0 +1,272 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Modules\Academics\Enums\BatchStatus;
+use App\Modules\Academics\Enums\CourseMode;
+use App\Modules\Academics\Models\Batch;
+use App\Modules\Academics\Models\Course;
+use App\Modules\Academics\Models\Enrollment;
+use App\Modules\Academics\Models\FeeStructure;
+use App\Modules\Admissions\Actions\ConvertApplicationToStudentAction;
+use App\Modules\Admissions\Actions\IssueAdmissionOfferAction;
+use App\Modules\Admissions\Actions\RecordAdmissionDecisionAction;
+use App\Modules\Admissions\Enums\ApplicationStatus;
+use App\Modules\Admissions\Enums\DecisionOutcome;
+use App\Modules\Admissions\Enums\DecisionReason;
+use App\Modules\Admissions\Models\Applicant;
+use App\Modules\Admissions\Models\Application;
+use App\Modules\Admissions\Models\Offer;
+use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Models\User;
+use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Models\Student;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
+use Tests\TestCase;
+
+/**
+ * Applying, being approved, accepting an offer and leaving with a student record
+ * and an enrollment: the Phase 3 exit path (ROADMAP).
+ */
+final class ApplicationConversionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Branch $branch;
+
+    private User $applicantUser;
+
+    private User $officer;
+
+    private Course $course;
+
+    private Application $application;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Accepting is posted as a real form, and Laravel no longer skips the
+        // request-forgery check in tests.
+        $this->withoutMiddleware(PreventRequestForgery::class);
+
+        $this->seed(RolesAndPermissionsSeeder::class);
+        app(BranchContext::class)->clear();
+
+        $this->branch = Branch::factory()->create([
+            'code' => (string) config('institute.default_branch_code'),
+            'is_active' => true,
+        ]);
+
+        $this->applicantUser = User::factory()->create([
+            'email' => 'ayesha@example.test',
+            'name' => 'Ayesha Khan',
+            'branch_id' => $this->branch->id,
+            'email_verified_at' => now(),
+        ]);
+
+        $this->applicantUser->assignRole('applicant');
+
+        Applicant::query()->create([
+            'user_id' => $this->applicantUser->id,
+            'first_name' => 'Ayesha',
+            'last_name' => 'Khan',
+            'dob' => '2004-03-12',
+            'gender' => 'female',
+            'phone' => '03451234567',
+            'cnic' => '42101-1234567-8',
+            'city' => 'Karachi',
+            'address' => '12 Clifton Block 2',
+        ]);
+
+        $this->course = Course::factory()->published()->create([
+            'branch_id' => $this->branch->id,
+            'code' => 'DIT-101',
+            'name' => 'Diploma in Information Technology',
+            'slug' => 'dit-101',
+        ]);
+
+        $this->application = Application::query()->create([
+            'branch_id' => $this->branch->id,
+            'applicant_user_id' => $this->applicantUser->id,
+            'course_id' => $this->course->id,
+            'status' => ApplicationStatus::Submitted,
+            'source' => 'web',
+            'submitted_at' => now(),
+        ]);
+
+        $this->officer = User::factory()->create(['branch_id' => $this->branch->id]);
+        $this->officer->assignRole('admission_officer');
+
+        Notification::fake();
+    }
+
+    protected function tearDown(): void
+    {
+        app(BranchContext::class)->clear();
+
+        parent::tearDown();
+    }
+
+    public function test_accepting_an_offer_creates_the_student_and_their_enrollment(): void
+    {
+        $offer = $this->offer();
+
+        $this->actingAs($this->applicantUser)
+            ->post(route('applicant.offer.accept', $offer))
+            ->assertRedirect(route('applicant.status'));
+
+        /** @var Enrollment $enrollment */
+        $enrollment = Enrollment::query()->sole();
+        $student = $enrollment->student;
+
+        $this->assertNotNull($student);
+        $this->assertSame($this->applicantUser->id, $student->user_id);
+        $this->assertSame($this->branch->id, $student->branch_id);
+        $this->assertSame('Ayesha', $student->first_name);
+        $this->assertSame('Khan', $student->last_name);
+        $this->assertSame('03451234567', $student->phone);
+        $this->assertSame('42101-1234567-8', $student->cnic);
+        $this->assertSame($this->applicantUser->email, $student->email);
+        $this->assertNotNull($student->student_no);
+
+        $this->assertSame($this->application->id, $enrollment->application_id);
+        $this->assertSame($offer->batch_id, $enrollment->batch_id);
+        $this->assertSame($this->branch->id, $enrollment->branch_id);
+
+        $this->assertSame(ApplicationStatus::Converted, $this->application->refresh()->status);
+        $this->assertFalse($offer->refresh()->seat_held, 'The enrollment owns the seat, so the offer no longer holds it.');
+    }
+
+    public function test_conversion_can_be_rerun_without_creating_a_second_student_or_enrollment(): void
+    {
+        $this->acceptOffer($this->offer());
+
+        $action = app(ConvertApplicationToStudentAction::class);
+
+        $first = $action->handle($this->application->refresh());
+        $second = $action->handle($this->application->refresh());
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, Student::query()->count());
+        $this->assertSame(1, Enrollment::query()->count());
+    }
+
+    public function test_the_enrollment_locks_the_price_version_in_force(): void
+    {
+        $price = FeeStructure::factory()->create([
+            'course_id' => $this->course->id,
+            'version' => 1,
+            'total_paisa' => 5_000_000,
+            'effective_from' => '2026-01-01',
+        ]);
+
+        $this->acceptOffer($this->offer());
+
+        $enrollment = Enrollment::query()->sole();
+
+        $this->assertSame($price->id, $enrollment->fee_structure_id);
+        $this->assertSame(5_000_000, $enrollment->fee_paisa);
+        $this->assertSame(5_000_000, $enrollment->fee()?->toPaisa());
+    }
+
+    public function test_a_later_price_change_does_not_rewrite_an_agreed_fee(): void
+    {
+        FeeStructure::factory()->create([
+            'course_id' => $this->course->id,
+            'version' => 1,
+            'total_paisa' => 5_000_000,
+            'effective_from' => '2026-01-01',
+        ]);
+
+        $this->acceptOffer($this->offer());
+
+        $newPrice = FeeStructure::factory()->create([
+            'course_id' => $this->course->id,
+            'version' => 2,
+            'total_paisa' => 7_500_000,
+            'effective_from' => '2026-12-01',
+        ]);
+
+        $enrollment = Enrollment::query()->sole()->refresh();
+
+        $this->assertNotSame($newPrice->id, $enrollment->fee_structure_id);
+        $this->assertSame(1, $enrollment->feeStructure?->version);
+        $this->assertSame(5_000_000, $enrollment->fee_paisa);
+    }
+
+    public function test_an_application_whose_offer_was_not_accepted_cannot_be_converted(): void
+    {
+        $this->offer();
+
+        try {
+            app(ConvertApplicationToStudentAction::class)->handle($this->application->refresh());
+
+            $this->fail('An unanswered offer must not admit anybody.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('application', $exception->errors());
+        }
+
+        $this->assertSame(0, Student::query()->count());
+        $this->assertSame(0, Enrollment::query()->count());
+        $this->assertSame(ApplicationStatus::OfferIssued, $this->application->refresh()->status);
+    }
+
+    public function test_the_status_page_tells_an_enrolled_applicant_their_student_number(): void
+    {
+        $this->acceptOffer($this->offer());
+
+        $studentNo = Student::query()->sole()->student_no;
+
+        $this->actingAs($this->applicantUser)
+            ->get(route('applicant.status'))
+            ->assertOk()
+            ->assertSee(ApplicationStatus::Converted->getLabel())
+            ->assertSee(__('admissions.offer.enrolled_note', ['student_no' => $studentNo]))
+            ->assertDontSee(__('admissions.offer.accepted_note'));
+    }
+
+    private function acceptOffer(Offer $offer): void
+    {
+        $this->actingAs($this->applicantUser)
+            ->post(route('applicant.offer.accept', $offer))
+            ->assertRedirect(route('applicant.status'));
+
+        $this->application->refresh();
+    }
+
+    private function offer(): Offer
+    {
+        app(RecordAdmissionDecisionAction::class)->handle(
+            $this->application->refresh(),
+            DecisionOutcome::Approved,
+            DecisionReason::MeetsRequirements,
+            $this->officer,
+        );
+
+        return app(IssueAdmissionOfferAction::class)->handle(
+            $this->application->refresh(),
+            $this->batch(),
+            $this->officer,
+        );
+    }
+
+    private function batch(): Batch
+    {
+        return Batch::factory()->create([
+            'branch_id' => $this->branch->id,
+            'course_id' => $this->course->id,
+            'code' => 'B-2027-01',
+            'start_date' => now()->addWeek()->toDateString(),
+            'capacity' => 10,
+            'status' => BatchStatus::Planned,
+            'mode' => CourseMode::Physical,
+        ]);
+    }
+}

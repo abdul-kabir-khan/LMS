@@ -8,6 +8,8 @@ use App\Modules\Academics\Enums\BatchStatus;
 use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Enrollment;
+use App\Modules\Academics\Models\FeeStructure;
+use App\Modules\Admissions\Models\Application;
 use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
 use Carbon\CarbonInterface;
@@ -21,12 +23,20 @@ use Illuminate\Validation\ValidationException;
  * Every check runs against a locked batch row, so two staff members enrolling
  * the last seat at the same moment cannot both succeed. Failures are field-level
  * validation errors, not database exceptions.
+ *
+ * The price is locked here, once, at the same moment the seat is taken: the
+ * enrollment keeps the fee-structure version in force that day and its total, so
+ * a later version can never rewrite an agreed fee (ADR-013).
  */
 final class EnrollmentService
 {
-    public function enroll(Student $student, Batch $batch, ?CarbonInterface $enrolledAt = null): Enrollment
-    {
-        return DB::transaction(function () use ($student, $batch, $enrolledAt): Enrollment {
+    public function enroll(
+        Student $student,
+        Batch $batch,
+        ?CarbonInterface $enrolledAt = null,
+        ?Application $application = null,
+    ): Enrollment {
+        return DB::transaction(function () use ($student, $batch, $enrolledAt, $application): Enrollment {
             /** @var Batch $locked */
             $locked = Batch::withoutBranchScope(
                 // @allow-cross-branch: the lock is taken by primary key; the branch is compared below
@@ -38,11 +48,17 @@ final class EnrollmentService
 
             $this->assertEnrollable($student, $locked);
 
+            $enrolledAt ??= now();
+            $fee = FeeStructure::inForceFor((int) $locked->course_id, $enrolledAt);
+
             try {
                 return $locked->enrollments()->create([
                     'branch_id' => $locked->branch_id,
                     'student_id' => $student->getKey(),
-                    'enrolled_at' => ($enrolledAt ?? now())->toDateString(),
+                    'application_id' => $application?->getKey(),
+                    'fee_structure_id' => $fee?->getKey(),
+                    'fee_paisa' => $fee?->total_paisa,
+                    'enrolled_at' => $enrolledAt->toDateString(),
                     'status' => EnrollmentStatus::Active,
                 ]);
             } catch (QueryException $exception) {

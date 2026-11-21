@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Academics\Models;
 
 use App\Support\Money;
+use Carbon\CarbonInterface;
 use Database\Factories\FeeStructureFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -59,6 +60,20 @@ class FeeStructure extends Model
     public function total(): Money
     {
         return Money::fromPaisa($this->total_paisa);
+    }
+
+    /**
+     * The price version in force for a course on a given day: the highest
+     * version whose `effective_from` has already arrived. Null means the course
+     * has never been priced, which leaves the enrollment without a locked fee.
+     */
+    public static function inForceFor(int $courseId, CarbonInterface $at): ?self
+    {
+        return static::query()
+            ->where('course_id', $courseId)
+            ->where('effective_from', '<=', $at->toDateString())
+            ->orderByDesc('version')
+            ->first();
     }
 
     /**

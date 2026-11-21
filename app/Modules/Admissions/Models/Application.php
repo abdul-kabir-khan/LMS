@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Admissions\Models;
 
 use App\Modules\Academics\Models\Course;
+use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Admissions\Enums\ApplicationStatus;
 use App\Modules\Platform\Models\User;
 use Database\Factories\Modules\Admissions\Models\ApplicationFactory;
@@ -32,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property-read Course|null $course
  * @property-read AdmissionDecision|null $decision
  * @property-read Offer|null $offer
+ * @property-read Enrollment|null $enrollment The student record created by conversion.
  */
 class Application extends Model
 {
@@ -98,6 +100,12 @@ class Application extends Model
     public function offer(): HasOne
     {
         return $this->hasOne(Offer::class);
+    }
+
+    /** @return HasOne<Enrollment, $this> */
+    public function enrollment(): HasOne
+    {
+        return $this->hasOne(Enrollment::class);
     }
 
     /**

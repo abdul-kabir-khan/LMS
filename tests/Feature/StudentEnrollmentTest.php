@@ -7,12 +7,14 @@ namespace Tests\Feature;
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Enrollment;
+use App\Modules\Academics\Models\FeeStructure;
 use App\Modules\Academics\Services\EnrollmentService;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -115,6 +117,35 @@ final class StudentEnrollmentTest extends TestCase
         $this->expectException(ValidationException::class);
 
         $service->enroll(Student::factory()->create(['branch_id' => $branch->id]), $batch);
+    }
+
+    public function test_an_enrollment_locks_the_price_in_force_on_that_day(): void
+    {
+        $branch = Branch::factory()->create();
+        $batch = $this->batch($branch, capacity: 5);
+        $student = Student::factory()->create(['branch_id' => $branch->id]);
+
+        $first = FeeStructure::factory()->create([
+            'course_id' => $batch->course_id,
+            'version' => 1,
+            'total_paisa' => 4_000_000,
+            'effective_from' => '2026-01-01',
+        ]);
+
+        $enrollment = app(EnrollmentService::class)->enroll($student, $batch, Carbon::parse('2026-06-01'));
+
+        // A price raised later is a new version, not a rewrite of this one.
+        FeeStructure::factory()->create([
+            'course_id' => $batch->course_id,
+            'version' => 2,
+            'total_paisa' => 6_000_000,
+            'effective_from' => '2026-07-01',
+        ]);
+
+        $enrollment->refresh();
+
+        $this->assertSame($first->id, $enrollment->fee_structure_id);
+        $this->assertSame(4_000_000, $enrollment->fee_paisa);
     }
 
     public function test_a_student_cannot_be_enrolled_in_the_same_batch_twice(): void

@@ -329,8 +329,8 @@ class AdmissionOfferTest extends TestCase
 
         $this->assertTrue($offer->isAccepted());
         $this->assertNull($offer->declined_at);
-        $this->assertTrue($offer->seat_held, 'Accepting keeps the seat held for conversion.');
-        $this->assertSame(ApplicationStatus::Accepted, $offer->application->refresh()->status);
+        $this->assertFalse($offer->seat_held, 'The enrollment owns the seat once conversion has run.');
+        $this->assertSame(ApplicationStatus::Converted, $offer->application->refresh()->status);
     }
 
     public function test_the_applicant_can_decline_their_offer(): void

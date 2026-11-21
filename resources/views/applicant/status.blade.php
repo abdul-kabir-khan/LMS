@@ -161,7 +161,13 @@
                                 </a>
                             </div>
                         @elseif ($offer->isAccepted())
-                            <p class="mt-4 text-sm text-emerald-700">{{ __('admissions.offer.accepted_note') }}</p>
+                            @if ($application->enrollment?->student !== null)
+                                <p class="mt-4 text-sm text-emerald-700">
+                                    {{ __('admissions.offer.enrolled_note', ['student_no' => $application->enrollment->student->student_no]) }}
+                                </p>
+                            @else
+                                <p class="mt-4 text-sm text-emerald-700">{{ __('admissions.offer.accepted_note') }}</p>
+                            @endif
                         @elseif ($offer->isDeclined())
                             <p class="mt-4 text-sm text-slate-600">{{ __('admissions.offer.declined_note') }}</p>
                         @else

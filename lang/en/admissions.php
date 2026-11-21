@@ -97,6 +97,11 @@ return [
         'approved_waiting' => 'You meet the entry requirements. We will email you as soon as a seat is offered to you, so there is nothing you need to do right now.',
     ],
 
+    'conversion' => [
+        'not_accepted' => 'Only an application whose offer was accepted can become a student.',
+        'offer_missing' => 'This application has no accepted offer to convert.',
+    ],
+
     'decision_outcome' => [
         'approved' => 'Approved',
         'rejected' => 'Rejected',
@@ -156,6 +161,7 @@ return [
             'cancel' => 'Go back without answering',
         ],
         'accepted_note' => 'You accepted this offer. The admissions office will contact you about enrolment.',
+        'enrolled_note' => 'You are enrolled. Your student number is :student_no.',
         'declined_note' => 'You declined this offer.',
         'expired_note' => 'This offer has expired.',
         'expired_recovery' => 'If you are still interested in this course, apply again for the next intake.',

@@ -79,15 +79,11 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Application status tracking for applicants (2026-11-21): decision reason and notes, decision date, offered deadline and date in the applicant's timezone, their own documents with a replacement window before a decision, earlier applications, actionable rejection, approval-without-offer copy, expired-offer recovery, update marker, and a fallback when a decided status has no decision row
 - [x] Admissions review queue, decision with reason codes, notifications (2026-11-19)
 - [x] Offers with seat hold and expiry job (2026-11-19)
-- [ ] Capacity enforcement under concurrency (atomic lock test)
-- [ ] Application → student conversion (idempotent)
-- [ ] Price lock: an enrollment records the fee-structure version and payable amount, so a later price change never rewrites an agreed fee (follow-up 1)
+- [x] Capacity enforcement under concurrency (atomic lock test) — 2026-11-21, Postgres-only
+- [x] Application → student conversion (idempotent) — 2026-11-21, runs as part of accepting an offer
+- [x] Price lock: an enrollment records the fee-structure version and payable amount, so a later price change never rewrites an agreed fee (follow-up 1) — 2026-11-21
 
-**Exit criteria:** a visitor applies, an officer approves, an offer is issued and accepted, and a student with an enrollment is created — end to end, with tests covering duplicate submission, expired offer, offer-interception and conversion rerun.
-
-The review queue, the decision modal and the offer expiration job all carry tests, plus the applicant’s
-accept/decline endpoints; the next item is seat capacity enforcement under concurrency, so the offer that
-accepting a seat is a protected endpoint before the batch’s lock is locked.
+**Exit criteria:** a visitor applies, an officer approves, an offer is issued and accepted, and a student with an enrollment is created — end to end, with tests covering duplicate submission, expired offer, offer-interception and conversion rerun. **Met** (2026-11-21): the review queue, decision modal, offer expiry job, accept/decline endpoints, conversion (including its rerun and locked price) and the batch-row locks behind capacity all carry tests; the lock tests run against Postgres in CI.
 
 - [ ] Fee assignment, discounts and scholarships with approval
 - [ ] Invoice generation (idempotent) and installment scheduling
