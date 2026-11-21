@@ -99,6 +99,24 @@
                             <p class="mt-4 text-sm text-slate-600">{{ __('admissions.offer.expired_note') }}</p>
                         @endif
                     </div>
+                @elseif ($application->decision !== null)
+                    {{-- A decided application with no offer still owes the applicant
+                        the reason; the email already carries it. --}}
+                    <div class="mt-6 border-t border-slate-200 pt-6">
+                        <h3 class="text-base font-semibold text-slate-900">{{ __('admissions.application.decision_section') }}</h3>
+                        <dl class="mt-3 space-y-3 text-sm">
+                            <div class="flex justify-between gap-4">
+                                <dt class="text-slate-500">{{ __('admissions.decision.reason') }}</dt>
+                                <dd class="text-end font-medium text-slate-900">{{ $application->decision->reason_code->getLabel() }}</dd>
+                            </div>
+                            @if (filled($application->decision->notes))
+                                <div>
+                                    <dt class="text-slate-500">{{ __('admissions.decision.notes') }}</dt>
+                                    <dd class="mt-1 whitespace-pre-line text-slate-900">{{ $application->decision->notes }}</dd>
+                                </div>
+                            @endif
+                        </dl>
+                    </div>
                 @endif
             </section>
         @else

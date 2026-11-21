@@ -280,6 +280,25 @@ class AdmissionOfferTest extends TestCase
         $this->assertSame(ApplicationStatus::Declined, $offer->application->refresh()->status);
     }
 
+    public function test_the_status_page_explains_a_rejection_when_there_is_no_offer(): void
+    {
+        app(RecordAdmissionDecisionAction::class)->handle(
+            $this->application->refresh(),
+            DecisionOutcome::Rejected,
+            DecisionReason::DocumentsIncomplete,
+            $this->officer,
+            'Please attach a clearer CNIC scan.',
+        );
+
+        $this->actingAs($this->applicantUser)
+            ->get(route('applicant.status'))
+            ->assertOk()
+            ->assertSee(ApplicationStatus::Rejected->getLabel())
+            ->assertSee(DecisionReason::DocumentsIncomplete->getLabel())
+            ->assertSee('Please attach a clearer CNIC scan.')
+            ->assertDontSee(__('admissions.offer.applicant_heading'));
+    }
+
     public function test_an_applicant_cannot_answer_someone_elses_offer(): void
     {
         $offer = $this->approve();

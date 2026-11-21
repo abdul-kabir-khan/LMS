@@ -19,7 +19,7 @@ class ApplicantStatusController
 
         $application = Application::query()
             ->where('applicant_user_id', $user?->id)
-            ->with(['course', 'offer.batch'])
+            ->with(['course', 'offer.batch', 'decision'])
             ->latest('id')
             ->first();
 
