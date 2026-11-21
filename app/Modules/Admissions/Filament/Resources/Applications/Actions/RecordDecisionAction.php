@@ -50,9 +50,15 @@ class RecordDecisionAction
                     ->required(),
 
                 Textarea::make('notes')
-                    ->label(__('admissions.decision.notes'))
-                    ->helperText(__('admissions.decision.notes_hint'))
+                    ->label(__('admissions.decision.notes_applicant'))
+                    ->helperText(__('admissions.decision.notes_applicant_hint'))
                     ->rows(3)
+                    ->maxLength(1000),
+
+                Textarea::make('internal_notes')
+                    ->label(__('admissions.decision.internal_notes'))
+                    ->helperText(__('admissions.decision.internal_notes_hint'))
+                    ->rows(2)
                     ->maxLength(1000),
             ])
             ->action(function (Application $record, array $data): void {
@@ -73,7 +79,8 @@ class RecordDecisionAction
                         $outcome,
                         $reason,
                         $officer,
-                        is_string($data['notes'] ?? null) ? $data['notes'] : null,
+                        notes: is_string($data['notes'] ?? null) ? $data['notes'] : null,
+                        internalNotes: is_string($data['internal_notes'] ?? null) ? $data['internal_notes'] : null,
                     );
                 } catch (ValidationException $exception) {
                     Notification::make()

@@ -21,7 +21,8 @@ use Illuminate\Support\Carbon;
  * @property int $application_id
  * @property DecisionOutcome $decision
  * @property DecisionReason $reason_code
- * @property string|null $notes
+ * @property string|null $notes The text the applicant is emailed and sees on their status page.
+ * @property string|null $internal_notes Staff-only remarks; never shown to the applicant.
  * @property int|null $decided_by
  * @property Carbon $decided_at
  * @property-read Application|null $application
@@ -37,6 +38,7 @@ class AdmissionDecision extends Model
         'decision',
         'reason_code',
         'notes',
+        'internal_notes',
         'decided_by',
         'decided_at',
     ];

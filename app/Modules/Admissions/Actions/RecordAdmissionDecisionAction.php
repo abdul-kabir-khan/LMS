@@ -33,6 +33,7 @@ final class RecordAdmissionDecisionAction
         DecisionReason $reason,
         User $officer,
         ?string $notes = null,
+        ?string $internalNotes = null,
     ): AdmissionDecision {
         if ($reason->outcome() !== $outcome) {
             throw ValidationException::withMessages([
@@ -40,7 +41,7 @@ final class RecordAdmissionDecisionAction
             ]);
         }
 
-        $decision = DB::transaction(function () use ($application, $outcome, $reason, $officer, $notes): AdmissionDecision {
+        $decision = DB::transaction(function () use ($application, $outcome, $reason, $officer, $notes, $internalNotes): AdmissionDecision {
             /** @var Application $locked */
             $locked = Application::query()
                 ->whereKey($application->getKey())
@@ -64,6 +65,7 @@ final class RecordAdmissionDecisionAction
                 'decision' => $outcome,
                 'reason_code' => $reason,
                 'notes' => $notes,
+                'internal_notes' => $internalNotes,
                 'decided_by' => $officer->getKey(),
                 'decided_at' => now(),
             ]);

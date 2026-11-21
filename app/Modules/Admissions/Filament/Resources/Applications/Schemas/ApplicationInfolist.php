@@ -110,7 +110,13 @@ class ApplicationInfolist
                             ->dateTime(),
 
                         TextEntry::make('decision.notes')
-                            ->label(__('admissions.application.notes'))
+                            ->label(__('admissions.decision.notes_applicant'))
+                            ->placeholder(__('admissions.application.not_provided'))
+                            ->columnSpanFull(),
+
+                        // Staff-only: never emailed and never on the applicant's page.
+                        TextEntry::make('decision.internal_notes')
+                            ->label(__('admissions.decision.internal_notes'))
                             ->placeholder(__('admissions.application.not_provided'))
                             ->columnSpanFull(),
                     ]),

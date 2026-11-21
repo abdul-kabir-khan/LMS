@@ -105,13 +105,15 @@ final class AdmissionDecisionTest extends TestCase
         DecisionReason $reason = DecisionReason::MeetsRequirements,
         ?string $notes = null,
         ?User $officer = null,
+        ?string $internalNotes = null,
     ): AdmissionDecision {
         return app(RecordAdmissionDecisionAction::class)->handle(
             $this->application,
             $outcome,
             $reason,
             $officer ?? $this->officer,
-            $notes,
+            notes: $notes,
+            internalNotes: $internalNotes,
         );
     }
 
@@ -142,6 +144,30 @@ final class AdmissionDecisionTest extends TestCase
         $this->assertSame(DecisionReason::DocumentsIncomplete, $decision->reason_code);
         $this->assertSame('The transcript photograph is unreadable.', $decision->notes);
         $this->assertSame(ApplicationStatus::Rejected, $this->application->refresh()->status);
+    }
+
+    public function test_internal_notes_are_stored_but_never_emailed_to_the_applicant(): void
+    {
+        $decision = $this->decide(
+            DecisionOutcome::Rejected,
+            DecisionReason::NotEligible,
+            'You may apply again for the next intake.',
+            internalNotes: 'Applicant called twice; watch the phone number.',
+        );
+
+        $this->assertSame('You may apply again for the next intake.', $decision->notes);
+        $this->assertSame('Applicant called twice; watch the phone number.', $decision->internal_notes);
+
+        Notification::assertSentTo(
+            $this->applicantUser,
+            ApplicationDecisionNotification::class,
+            function (ApplicationDecisionNotification $notification): bool {
+                $body = implode("\n", $notification->toMail($this->applicantUser->refresh())->introLines);
+
+                return str_contains($body, 'You may apply again for the next intake.')
+                    && ! str_contains($body, 'Applicant called twice');
+            },
+        );
     }
 
     public function test_the_applicant_is_emailed_the_decision_and_its_reason(): void

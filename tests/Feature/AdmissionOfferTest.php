@@ -288,6 +288,7 @@ class AdmissionOfferTest extends TestCase
             DecisionReason::DocumentsIncomplete,
             $this->officer,
             'Please attach a clearer CNIC scan.',
+            internalNotes: 'Applicant called about the deadline; keep this off their page.',
         );
 
         $this->actingAs($this->applicantUser)
@@ -295,7 +296,9 @@ class AdmissionOfferTest extends TestCase
             ->assertOk()
             ->assertSee(ApplicationStatus::Rejected->getLabel())
             ->assertSee(DecisionReason::DocumentsIncomplete->getLabel())
+            ->assertSee(__('admissions.application.decided_on'))
             ->assertSee('Please attach a clearer CNIC scan.')
+            ->assertDontSee('keep this off their page')
             ->assertDontSee(__('admissions.offer.applicant_heading'));
     }
 

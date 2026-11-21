@@ -109,6 +109,10 @@
                                 <dt class="text-slate-500">{{ __('admissions.decision.reason') }}</dt>
                                 <dd class="text-end font-medium text-slate-900">{{ $application->decision->reason_code->getLabel() }}</dd>
                             </div>
+                            <div class="flex justify-between gap-4">
+                                <dt class="text-slate-500">{{ __('admissions.application.decided_on') }}</dt>
+                                <dd class="text-end font-medium text-slate-900">{{ $application->decision->decided_at->toFormattedDateString() }}</dd>
+                            </div>
                             @if (filled($application->decision->notes))
                                 <div>
                                     <dt class="text-slate-500">{{ __('admissions.decision.notes') }}</dt>
