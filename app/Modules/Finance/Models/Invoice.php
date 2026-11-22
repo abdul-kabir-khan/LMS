@@ -101,8 +101,18 @@ class Invoice extends Model
         return Money::fromPaisa(max(0, $this->amount_paisa - $this->paidPaisa()));
     }
 
+    /**
+     * Total recorded against this invoice.
+     *
+     * Tables load this with `withSum('payments', 'amount_paisa')`; when that
+     * aggregate is on the row it is read instead of a query per invoice.
+     */
     public function paidPaisa(): int
     {
+        if (array_key_exists('payments_sum_amount_paisa', $this->attributes)) {
+            return (int) $this->attributes['payments_sum_amount_paisa'];
+        }
+
         return (int) $this->payments()->sum('amount_paisa');
     }
 

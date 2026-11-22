@@ -26,6 +26,8 @@ return [
         'not_voidable' => 'Only an issued invoice can be voided.',
         'cannot_void_with_payments' => 'This invoice has recorded payments, so it can no longer be voided.',
         'amount' => 'Amount (PKR)',
+        'paid' => 'Paid',
+        'outstanding' => 'Outstanding',
         'amount_hint' => 'The authoritative total, derived from the fee assignment.',
         'status' => 'Status',
         'issued_at' => 'Issued on',

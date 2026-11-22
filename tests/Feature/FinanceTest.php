@@ -676,6 +676,52 @@ final class FinanceTest extends TestCase
         $this->assertFalse(Gate::forUser($otherBranch)->allows('recordPayment', $invoice));
     }
 
+    public function test_the_invoice_table_shows_the_paid_and_outstanding_amounts(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        app(RecordPaymentAction::class)->handle($invoice, 2_000_000, PaymentMethod::Cash, $accountant, reference: 'CASH-1042');
+
+        $this->actingAs($accountant);
+        app(BranchContext::class)->set($invoice->branch_id);
+
+        Livewire::test(ListInvoices::class)
+            ->assertTableColumnFormattedStateSet('payments_sum_amount_paisa', 'Rs 20,000.00', $invoice)
+            ->assertTableColumnFormattedStateSet('outstanding', 'Rs 30,000.00', $invoice);
+    }
+
+    public function test_a_payment_must_carry_a_reference(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        foreach (['', '   ', null] as $blank) {
+            try {
+                app(RecordPaymentAction::class)->handle($invoice, 100_000, PaymentMethod::Cash, $accountant, reference: $blank);
+                $this->fail('A payment without a reference must be refused.');
+            } catch (\InvalidArgumentException $exception) {
+                $this->assertSame('A payment must have a reference.', $exception->getMessage());
+            }
+        }
+
+        $this->assertSame(0, Payment::query()->count());
+        $this->assertSame(0, LedgerEntry::query()->count());
+        $this->assertSame(1_000_000, $invoice->fresh()->outstanding()->toPaisa());
+    }
+
     public function test_ledger_entries_are_append_only(): void
     {
         $this->seed(RolesAndPermissionsSeeder::class);

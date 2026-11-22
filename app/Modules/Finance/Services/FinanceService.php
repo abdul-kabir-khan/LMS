@@ -202,8 +202,8 @@ final class FinanceService
      * The balance is checked inside a row lock on the invoice, so two collectors
      * cannot both take the last outstanding paisa. Paying the balance in full
      * settles the invoice; anything less leaves it issued with a smaller balance.
-     * An overpayment is refused rather than silently accepted as credit.
-     *(FR-FIN-05, FR-FIN-11).
+     * An overpayment is refused rather than silently accepted as credit, and the
+     * collector's reference is required (FR-FIN-05, FR-FIN-11).
      */
     public function recordPayment(
         Invoice $invoice,
@@ -215,6 +215,14 @@ final class FinanceService
     ): Payment {
         if ($amountPaisa <= 0) {
             throw new \InvalidArgumentException('A payment must be greater than zero.');
+        }
+
+        // The column is NOT NULL and every collection must be traceable, so an
+        // empty reference is refused here rather than reaching the database.
+        $reference = trim((string) $reference);
+
+        if ($reference === '') {
+            throw new \InvalidArgumentException('A payment must have a reference.');
         }
 
         $paidAt ??= now();

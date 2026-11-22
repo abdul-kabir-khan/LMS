@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Modules\Finance\Models;
 
 use App\Modules\Finance\Enums\LedgerAccount;
-use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use LogicException;
@@ -59,11 +58,5 @@ class LedgerEntry extends Model
     public function reference(): MorphTo
     {
         return $this->morphTo();
-    }
-
-    /** Net effect of this entry: credits increase revenue, debits reduce it. */
-    public function amount(): Money
-    {
-        return Money::fromPaisa($this->credit_paisa - $this->debit_paisa);
     }
 }

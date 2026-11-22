@@ -45,7 +45,11 @@ class InvoiceResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery()->with(['enrollment.student', 'branch']);
+        // The paid column reads this aggregate, so the table needs one query per
+        // page rather than one per invoice.
+        $query = parent::getEloquentQuery()
+            ->withSum('payments', 'amount_paisa')
+            ->with(['enrollment.student', 'branch']);
 
         $branchId = app(BranchContext::class)->id();
         $isSuperAdmin = auth()->user()?->isSuperAdmin() ?? false;

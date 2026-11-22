@@ -10,7 +10,6 @@ use App\Modules\Platform\Models\User;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 /**
  * Money received against an invoice, recorded by an identified collector
@@ -57,12 +56,6 @@ class Payment extends Model
     public function recorder(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by');
-    }
-
-    /** @return MorphMany<LedgerEntry, $this> */
-    public function ledgerEntries(): MorphMany
-    {
-        return $this->morphMany(LedgerEntry::class, 'reference');
     }
 
     public function amount(): Money
