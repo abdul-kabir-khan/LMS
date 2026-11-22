@@ -722,6 +722,68 @@ final class FinanceTest extends TestCase
         $this->assertSame(1_000_000, $invoice->fresh()->outstanding()->toPaisa());
     }
 
+    public function test_a_payment_reference_is_capped_at_the_column_length(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        $action = app(RecordPaymentAction::class);
+
+        try {
+            $action->handle($invoice, 100_000, PaymentMethod::Cash, $accountant, reference: str_repeat('R', 121));
+            $this->fail('A reference longer than the column must be refused.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertSame('A payment reference cannot be longer than 120 characters.', $exception->getMessage());
+        }
+
+        $this->assertSame(0, Payment::query()->count());
+
+        // The boundary itself must still fit, or the limit would be off by one.
+        $payment = $action->handle($invoice, 100_000, PaymentMethod::Cash, $accountant, reference: str_repeat('R', 120));
+
+        $this->assertSame(str_repeat('R', 120), $payment->reference);
+    }
+
+    public function test_the_same_gateway_transaction_never_credits_twice(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $finance = app(FinanceService::class);
+
+        $first = $finance->recordPayment(
+            $invoice,
+            amountPaisa: 1_000_000,
+            method: PaymentMethod::Gateway,
+            reference: 'TXN-9',
+            gatewayTxnId: 'TXN-9',
+        );
+
+        // The invoice is settled now; a retried callback must still return the
+        // payment it already made rather than failing or posting again.
+        $second = $finance->recordPayment(
+            $invoice,
+            amountPaisa: 1_000_000,
+            method: PaymentMethod::Gateway,
+            reference: 'TXN-9',
+            gatewayTxnId: 'TXN-9',
+        );
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, Payment::query()->count());
+        $this->assertSame(1, LedgerEntry::query()->count());
+        $this->assertSame('TXN-9', $first->gateway_txn_id);
+    }
+
     public function test_ledger_entries_are_append_only(): void
     {
         $this->seed(RolesAndPermissionsSeeder::class);

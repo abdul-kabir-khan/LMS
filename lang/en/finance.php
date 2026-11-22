@@ -92,5 +92,6 @@ return [
     'payment_method' => [
         'cash' => 'Cash',
         'bank' => 'Bank transfer',
+        'gateway' => 'Online payment',
     ],
 ];

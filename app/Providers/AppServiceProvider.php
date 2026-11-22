@@ -19,6 +19,8 @@ use App\Modules\Academics\Policies\TimetableSessionPolicy;
 use App\Modules\Admissions\Models\AdmissionDecision;
 use App\Modules\Admissions\Models\Application;
 use App\Modules\Admissions\Policies\ApplicationPolicy;
+use App\Modules\Finance\Gateways\FakePaymentGateway;
+use App\Modules\Finance\Gateways\PaymentGateway;
 use App\Modules\Finance\Models\Discount;
 use App\Modules\Finance\Models\FeeAssignment;
 use App\Modules\Finance\Models\Invoice;
@@ -52,6 +54,18 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->singleton(BranchContext::class);
         $this->app->singleton(Settings::class);
+
+        // The provider is chosen by configuration, never by application code
+        // (ADR-013). Unknown drivers fail loudly instead of silently accepting
+        // unverified callbacks.
+        $this->app->bind(PaymentGateway::class, function (): PaymentGateway {
+            $driver = (string) config('finance.gateway.driver');
+
+            return match ($driver) {
+                'fake' => new FakePaymentGateway((string) config('finance.gateway.fake.secret')),
+                default => throw new \RuntimeException("Unsupported payment gateway driver [{$driver}]."),
+            };
+        });
     }
 
     public function boot(): void

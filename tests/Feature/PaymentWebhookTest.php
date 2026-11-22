@@ -1,0 +1,237 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Modules\Academics\Models\Batch;
+use App\Modules\Academics\Models\Course;
+use App\Modules\Academics\Models\FeeStructure;
+use App\Modules\Academics\Services\EnrollmentService;
+use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Enums\LedgerAccount;
+use App\Modules\Finance\Enums\PaymentMethod;
+use App\Modules\Finance\Enums\WebhookEventStatus;
+use App\Modules\Finance\Gateways\FakePaymentGateway;
+use App\Modules\Finance\Gateways\PaymentGateway;
+use App\Modules\Finance\Jobs\ApplyGatewayPayment;
+use App\Modules\Finance\Models\Invoice;
+use App\Modules\Finance\Models\LedgerEntry;
+use App\Modules\Finance\Models\Payment;
+use App\Modules\Finance\Models\WebhookEvent;
+use App\Modules\Finance\Services\FinanceService;
+use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Models\Student;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+/**
+ * The gateway slice is exercised end to end through the fake adapter, so callback
+ * verification and idempotency are proven without a live provider.
+ */
+final class PaymentWebhookTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const SECRET = 'test-gateway-secret';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        app(BranchContext::class)->clear();
+
+        config([
+            'finance.gateway.driver' => 'fake',
+            'finance.gateway.fake.secret' => self::SECRET,
+        ]);
+    }
+
+    public function test_a_signed_callback_is_stored_once_and_queues_one_command(): void
+    {
+        Queue::fake();
+
+        $invoice = $this->invoice();
+        $payload = $this->payload($invoice);
+
+        $this->postSigned($payload)->assertStatus(202);
+
+        // The provider retries the same delivery.
+        $this->postSigned($payload)
+            ->assertStatus(200)
+            ->assertJson(['status' => 'duplicate']);
+
+        Queue::assertPushed(ApplyGatewayPayment::class, 1);
+        $this->assertSame(1, WebhookEvent::query()->count(), 'A repeated delivery must not store a second event.');
+        $this->assertSame(0, Payment::query()->count(), 'The endpoint must not write a payment itself.');
+    }
+
+    public function test_the_queued_command_posts_one_payment_and_one_ledger_entry_even_when_retried(): void
+    {
+        Queue::fake();
+
+        $invoice = $this->invoice();
+
+        $this->postSigned($this->payload($invoice))->assertStatus(202);
+
+        $event = WebhookEvent::query()->sole();
+        $job = new ApplyGatewayPayment($event->getKey());
+
+        $job->handle(app(FinanceService::class), app(PaymentGateway::class));
+        $job->handle(app(FinanceService::class), app(PaymentGateway::class));
+
+        $payment = Payment::query()->sole();
+
+        $this->assertSame(PaymentMethod::Gateway, $payment->method);
+        $this->assertSame(5_000_000, $payment->amount_paisa);
+        $this->assertSame('txn_1', $payment->gateway_txn_id);
+        $this->assertNull($payment->recorded_by, 'A gateway payment has no staff collector.');
+
+        $entry = LedgerEntry::query()->sole();
+
+        $this->assertSame(LedgerAccount::FeeRevenue, $entry->account);
+        $this->assertSame(5_000_000, $entry->credit_paisa);
+        $this->assertSame(WebhookEventStatus::Processed, $event->fresh()->status);
+        $this->assertSame(InvoiceStatus::Paid, $invoice->fresh()->status);
+    }
+
+    public function test_an_unsigned_callback_is_refused_and_stored_as_invalid(): void
+    {
+        $invoice = $this->invoice();
+
+        $this->postSigned($this->payload($invoice), signature: 'not-the-real-signature')
+            ->assertStatus(401);
+
+        $event = WebhookEvent::query()->sole();
+
+        $this->assertSame(WebhookEventStatus::Invalid, $event->status);
+        $this->assertNull($event->gateway_txn_id, 'An unverified callback must not claim a transaction.');
+        $this->assertSame(0, Payment::query()->count());
+    }
+
+    public function test_a_failed_gateway_callback_does_not_post_a_payment(): void
+    {
+        $invoice = $this->invoice();
+
+        $this->postSigned($this->payload($invoice, ['status' => 'failed']))
+            ->assertStatus(200)
+            ->assertJson(['status' => 'ignored']);
+
+        $this->assertSame(WebhookEventStatus::Ignored, WebhookEvent::query()->sole()->status);
+        $this->assertSame(0, Payment::query()->count());
+    }
+
+    public function test_a_callback_for_an_unknown_invoice_fails_without_posting(): void
+    {
+        Queue::fake();
+
+        $invoice = $this->invoice();
+
+        $this->postSigned($this->payload($invoice, ['invoice_number' => 'INV-NOPE-00001']))
+            ->assertStatus(202);
+
+        $this->runQueuedCommand();
+
+        $event = WebhookEvent::query()->sole();
+
+        $this->assertSame(WebhookEventStatus::Failed, $event->status);
+        $this->assertStringContainsString('No invoice matches INV-NOPE-00001.', (string) $event->failure_reason);
+        $this->assertSame(0, Payment::query()->count());
+    }
+
+    public function test_a_callback_cannot_overpay_the_invoice(): void
+    {
+        Queue::fake();
+
+        $invoice = $this->invoice();
+
+        $this->postSigned($this->payload($invoice, ['amount_paisa' => 5_000_001]))
+            ->assertStatus(202);
+
+        $this->runQueuedCommand();
+
+        $event = WebhookEvent::query()->sole();
+
+        $this->assertSame(WebhookEventStatus::Failed, $event->status);
+        $this->assertSame('A payment cannot exceed the outstanding balance.', $event->failure_reason);
+        $this->assertSame(0, Payment::query()->count());
+        $this->assertSame(InvoiceStatus::Issued, $invoice->fresh()->status);
+    }
+
+    public function test_an_oversized_callback_is_refused_before_it_is_read(): void
+    {
+        $this->postSigned(str_repeat('x', 70_000))->assertStatus(413);
+
+        $this->assertSame(0, WebhookEvent::query()->count());
+    }
+
+    private function runQueuedCommand(): void
+    {
+        $event = WebhookEvent::query()->sole();
+
+        (new ApplyGatewayPayment($event->getKey()))
+            ->handle(app(FinanceService::class), app(PaymentGateway::class));
+    }
+
+    /** @param array<string, mixed> $overrides */
+    private function payload(Invoice $invoice, array $overrides = []): string
+    {
+        return json_encode(array_merge([
+            'event_id' => 'evt_1',
+            'transaction_id' => 'txn_1',
+            'invoice_number' => $invoice->number,
+            'amount_paisa' => $invoice->amount_paisa,
+            'status' => 'succeeded',
+            'paid_at' => now()->toIso8601String(),
+        ], $overrides), JSON_THROW_ON_ERROR);
+    }
+
+    private function postSigned(string $payload, ?string $signature = null): TestResponse
+    {
+        $gateway = app(PaymentGateway::class);
+        $this->assertInstanceOf(FakePaymentGateway::class, $gateway);
+
+        return $this->call(
+            method: 'POST',
+            uri: '/api/webhooks/payment',
+            server: [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+                'HTTP_X_GATEWAY_SIGNATURE' => $signature ?? $gateway->sign($payload),
+            ],
+            content: $payload,
+        );
+    }
+
+    private function invoice(int $totalPaisa = 5_000_000): Invoice
+    {
+        $branch = Branch::factory()->create(['code' => 'WHK']);
+        $course = Course::factory()->create(['branch_id' => $branch->id, 'fee_total_paisa' => $totalPaisa]);
+
+        FeeStructure::factory()->create([
+            'course_id' => $course->id,
+            'version' => 1,
+            'total_paisa' => $totalPaisa,
+            'effective_from' => now()->toDateString(),
+        ]);
+
+        $batch = Batch::factory()->create([
+            'branch_id' => $branch->id,
+            'course_id' => $course->id,
+            'code' => 'WHK-1',
+            'capacity' => 20,
+            'status' => 'planned',
+        ]);
+
+        $student = Student::factory()->create(['branch_id' => $branch->id, 'status' => 'active']);
+
+        $enrollment = app(EnrollmentService::class)->enroll($student, $batch);
+
+        app(FinanceService::class)->assignFeeFor($enrollment);
+
+        return app(FinanceService::class)->generateInvoice($enrollment);
+    }
+}

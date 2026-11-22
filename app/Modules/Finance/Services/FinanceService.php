@@ -204,14 +204,19 @@ final class FinanceService
      * settles the invoice; anything less leaves it issued with a smaller balance.
      * An overpayment is refused rather than silently accepted as credit, and the
      * collector's reference is required (FR-FIN-05, FR-FIN-11).
+     *
+     * A gateway payment has no collector but does have a transaction id; passing
+     * it makes this call idempotent, so a retried callback returns the payment it
+     * already made instead of crediting the money twice (FR-FIN-06).
      */
     public function recordPayment(
         Invoice $invoice,
         int $amountPaisa,
         PaymentMethod $method,
-        Model $collector,
+        ?Model $collector = null,
         ?CarbonInterface $paidAt = null,
         ?string $reference = null,
+        ?string $gatewayTxnId = null,
     ): Payment {
         if ($amountPaisa <= 0) {
             throw new \InvalidArgumentException('A payment must be greater than zero.');
@@ -225,9 +230,24 @@ final class FinanceService
             throw new \InvalidArgumentException('A payment must have a reference.');
         }
 
+        if (mb_strlen($reference) > 120) {
+            throw new \InvalidArgumentException('A payment reference cannot be longer than 120 characters.');
+        }
+
+        if ($gatewayTxnId !== null) {
+            // @allow-cross-branch: a callback arrives without a branch context.
+            $existing = Payment::withoutBranchScope(fn (): ?Payment => Payment::query()
+                ->where('gateway_txn_id', $gatewayTxnId)
+                ->first());
+
+            if ($existing !== null) {
+                return $existing;
+            }
+        }
+
         $paidAt ??= now();
 
-        return DB::transaction(function () use ($invoice, $amountPaisa, $method, $collector, $paidAt, $reference): Payment {
+        return DB::transaction(function () use ($invoice, $amountPaisa, $method, $collector, $paidAt, $reference, $gatewayTxnId): Payment {
             // @allow-cross-branch: the invoice is addressed by primary key after its policy check.
             $locked = Invoice::withoutBranchScope(fn (): Invoice => Invoice::query()
                 ->lockForUpdate()
@@ -250,7 +270,8 @@ final class FinanceService
                 'amount_paisa' => $amountPaisa,
                 'paid_at' => $paidAt,
                 'reference' => $reference,
-                'recorded_by' => $collector->getKey(),
+                'gateway_txn_id' => $gatewayTxnId,
+                'recorded_by' => $collector?->getKey(),
             ]);
 
             // Money in is revenue credited; a refund would later debit this account.
