@@ -40,6 +40,12 @@ final class InvoicePolicy
         return $user->can('finance.payment.record') && $this->withinBranch($user, $invoice);
     }
 
+    /** A receipt is issued for money already taken, so it follows the payment right. */
+    public function issueReceipt(User $user, Invoice $invoice): bool
+    {
+        return $user->can('finance.payment.record') && $this->withinBranch($user, $invoice);
+    }
+
     /** Voiding removes the invoice from what the student owes; it needs manage rights. */
     public function void(User $user, Invoice $invoice): bool
     {

@@ -29,6 +29,7 @@ use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Models\Receipt;
 use App\Modules\Finance\Policies\DiscountPolicy;
 use App\Modules\Finance\Policies\InvoicePolicy;
+use App\Modules\Finance\Policies\ReceiptPolicy;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Observers\AuditObserver;
@@ -102,6 +103,7 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::policy(Invoice::class, InvoicePolicy::class);
         Gate::policy(Discount::class, DiscountPolicy::class);
+        Gate::policy(Receipt::class, ReceiptPolicy::class);
 
         // Super administrators bypass ability checks; their actions are audited.
         Gate::before(function (User $user): ?bool {

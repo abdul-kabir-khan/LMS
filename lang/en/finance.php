@@ -102,6 +102,9 @@ return [
         'collected_by' => 'Collected by',
         'no_collector' => 'Online payment',
         'amount' => 'Amount paid',
+        'issue' => 'Issue receipt',
+        'issued' => 'Receipt issued: :number',
+        'download' => 'Download PDF',
         'footer' => 'This is a computer-generated receipt. No signature is required.',
     ],
 

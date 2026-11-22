@@ -318,9 +318,9 @@ final class FinanceService
         $issuedAt ??= now();
 
         return DB::transaction(function () use ($payment, $issuedAt): Receipt {
-            $payment->loadMissing('invoice.branch');
+            $payment->loadMissing('branch');
 
-            $branchCode = $payment->invoice->branch->code;
+            $branchCode = $payment->branch->code;
             $sequence = $this->sequences->next("receipt_number:{$branchCode}:{$issuedAt->year}");
 
             $receipt = Receipt::create([

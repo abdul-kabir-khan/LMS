@@ -9,17 +9,23 @@ use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\FeeStructure;
 use App\Modules\Academics\Services\EnrollmentService;
 use App\Modules\Finance\Enums\PaymentMethod;
+use App\Modules\Finance\Filament\Resources\Invoices\Pages\ListInvoices;
+use App\Modules\Finance\Filament\Resources\Receipts\Pages\ListReceipts;
 use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Models\Receipt;
 use App\Modules\Finance\Services\FinanceService;
+use App\Modules\Finance\Services\ReceiptDownloadLinks;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Carbon\Carbon;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 final class ReceiptTest extends TestCase
@@ -92,6 +98,101 @@ final class ReceiptTest extends TestCase
 
         $this->assertSame('RCPT-RCP-2026-00001', $before->number);
         $this->assertSame('RCPT-RCP-2027-00001', $after->number, 'The year is part of the receipt sequence.');
+    }
+
+    public function test_a_signed_link_downloads_the_receipt_pdf(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        $branch = $this->branch();
+        $receipt = app(FinanceService::class)->issueReceiptFor($this->payment($branch));
+
+        $accountant = User::factory()->create(['branch_id' => $branch->id]);
+        $accountant->assignRole('accountant');
+
+        $this->actingAs($accountant);
+        app(BranchContext::class)->set($branch->id);
+
+        // The list is where staff find the document and hand out the link.
+        Livewire::test(ListReceipts::class)->assertCanSeeTableRecords([$receipt]);
+
+        $response = $this->get(app(ReceiptDownloadLinks::class)->for($receipt));
+
+        $response->assertOk();
+        $response->assertDownload($receipt->number.'.pdf');
+        $this->assertStringStartsWith('%PDF', $response->streamedContent());
+    }
+
+    public function test_the_download_requires_a_valid_signature(): void
+    {
+        $receipt = app(FinanceService::class)->issueReceiptFor($this->payment($this->branch()));
+
+        $this->get(route('receipts.download', ['receipt' => $receipt->getKey()]))
+            ->assertForbidden();
+    }
+
+    public function test_a_signed_link_does_not_cross_branches(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        $receipt = app(FinanceService::class)->issueReceiptFor($this->payment($this->branch()));
+
+        $otherBranch = Branch::factory()->create(['code' => 'OTH']);
+        $outsider = User::factory()->create(['branch_id' => $otherBranch->id]);
+        $outsider->assignRole('accountant');
+
+        $this->actingAs($outsider);
+        app(BranchContext::class)->set($otherBranch->id);
+
+        $this->get(app(ReceiptDownloadLinks::class)->for($receipt))->assertNotFound();
+    }
+
+    public function test_staff_issue_a_receipt_from_the_invoice_table(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        $branch = $this->branch();
+        $payment = $this->payment($branch);
+
+        $accountant = User::factory()->create(['branch_id' => $branch->id]);
+        $accountant->assignRole('accountant');
+
+        $this->actingAs($accountant);
+        app(BranchContext::class)->set($branch->id);
+
+        // The invoice is settled by now, so the action must not depend on an
+        // editable invoice: it is offered wherever money has been taken.
+        $action = Livewire::test(ListInvoices::class)
+            ->instance()
+            ->getTable()
+            ->getAction('issueReceipt');
+
+        $this->assertNotNull($action, 'The invoice table must offer receipt issuing.');
+
+        $action->record($payment->invoice)->call();
+
+        $receipt = Receipt::query()->sole();
+
+        $this->assertSame($payment->id, $receipt->payment_id);
+        $this->assertSame('receipts/'.$branch->id.'/'.$receipt->number.'.pdf', $receipt->pdfFile?->key);
+    }
+
+    public function test_issuing_a_receipt_requires_the_payment_permission(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        $branch = $this->branch();
+        $invoice = $this->payment($branch)->invoice;
+
+        $accountant = User::factory()->create(['branch_id' => $branch->id]);
+        $accountant->assignRole('accountant');
+
+        // Institute owners see invoices but never record money.
+        $owner = User::factory()->create(['branch_id' => $branch->id]);
+        $owner->assignRole('institute_owner');
+
+        $this->assertTrue(Gate::forUser($accountant)->allows('issueReceipt', $invoice));
+        $this->assertFalse(Gate::forUser($owner)->allows('issueReceipt', $invoice));
     }
 
     private function branch(string $code = 'RCP'): Branch

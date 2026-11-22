@@ -35,4 +35,15 @@ return [
     |
     */
     'webhook_max_bytes' => 65536,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Receipt download links
+    |--------------------------------------------------------------------------
+    |
+    | A receipt is a private document, so staff download it through a signed link
+    | that expires; the link is the authorisation, as it is for student documents.
+    |
+    */
+    'receipt_link_minutes' => (int) env('INSTITUTE_RECEIPT_LINK_MINUTES', 10),
 ];

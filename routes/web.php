@@ -12,6 +12,7 @@ use App\Modules\Admissions\Http\Controllers\ApplicantStatusController;
 use App\Modules\Admissions\Http\Controllers\ApplicationDocumentDownloadController;
 use App\Modules\Admissions\Http\Controllers\SendEmailVerificationController;
 use App\Modules\Admissions\Http\Controllers\VerifyEmailController;
+use App\Modules\Finance\Http\Controllers\ReceiptDownloadController;
 use App\Modules\Platform\Http\Controllers\HealthController;
 use App\Modules\Students\Http\Controllers\StudentDocumentDownloadController;
 use Illuminate\Support\Facades\Route;
@@ -99,3 +100,9 @@ Route::get('/documents/{document}/download', StudentDocumentDownloadController::
 Route::get('/documents/application/{document}/download', ApplicationDocumentDownloadController::class)
     ->middleware('signed')
     ->name('application-documents.download');
+
+// Receipts are private financial documents too: staff receive a short-lived
+// signed link for one, and there is no public URL to guess.
+Route::get('/receipts/{receipt}/download', ReceiptDownloadController::class)
+    ->middleware('signed')
+    ->name('receipts.download');

@@ -27,7 +27,6 @@ final class ReceiptPdf
 
         $options = new Options;
         $options->set('isRemoteEnabled', false);
-        $options->set('isHtml5ParserEnabled', true);
 
         $dompdf = new Dompdf($options);
         $dompdf->loadHtml(view('finance.receipt', ['receipt' => $receipt])->render());

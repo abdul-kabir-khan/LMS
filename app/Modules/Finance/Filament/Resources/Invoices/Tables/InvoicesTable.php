@@ -8,6 +8,8 @@ use App\Modules\Finance\Actions\RecordPaymentAction;
 use App\Modules\Finance\Enums\InvoiceStatus;
 use App\Modules\Finance\Enums\PaymentMethod;
 use App\Modules\Finance\Models\Invoice;
+use App\Modules\Finance\Models\Payment;
+use App\Modules\Finance\Services\FinanceService;
 use App\Support\Money;
 use Carbon\Carbon;
 use Filament\Actions\Action;
@@ -90,6 +92,7 @@ class InvoicesTable
                 EditAction::make()
                     ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Issued),
                 self::recordPaymentAction(),
+                self::issueReceiptAction(),
                 self::voidAction(),
             ])
             ->toolbarActions([
@@ -143,6 +146,40 @@ class InvoicesTable
                     Notification::make()
                         ->success()
                         ->title(__('finance.payment.recorded', ['amount' => $payment->amount()->format()]))
+                        ->send();
+                } catch (\Throwable $exception) {
+                    Notification::make()
+                        ->danger()
+                        ->title($exception->getMessage())
+                        ->send();
+                }
+            });
+    }
+
+    /**
+     * A receipt is issued per payment, so an invoice with several payments gets
+     * one receipt each. Issuing is idempotent: an existing receipt is returned.
+     */
+    private static function issueReceiptAction(): Action
+    {
+        return Action::make('issueReceipt')
+            ->label(__('finance.receipt.issue'))
+            ->icon('heroicon-o-document-text')
+            ->visible(fn (Invoice $record): bool => $record->payments()->exists()
+                && auth()->user()?->can('issueReceipt', $record) === true)
+            ->action(function (Invoice $record): void {
+                Gate::authorize('issueReceipt', $record);
+
+                try {
+                    $finance = app(FinanceService::class);
+
+                    $numbers = $record->payments()->get()
+                        ->map(fn (Payment $payment): string => $finance->issueReceiptFor($payment)->number)
+                        ->implode(', ');
+
+                    Notification::make()
+                        ->success()
+                        ->title(__('finance.receipt.issued', ['number' => $numbers]))
                         ->send();
                 } catch (\Throwable $exception) {
                     Notification::make()
