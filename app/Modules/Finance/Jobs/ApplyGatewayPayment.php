@@ -32,9 +32,12 @@ class ApplyGatewayPayment implements ShouldQueue
 
     public function handle(FinanceService $finance, PaymentGateway $gateway): void
     {
-        $event = WebhookEvent::query()->find($this->eventId);
+        // A retried delivery, or one already settled, is not this job's work.
+        $event = WebhookEvent::query()
+            ->where('status', WebhookEventStatus::Received)
+            ->find($this->eventId);
 
-        if ($event === null || $event->status !== WebhookEventStatus::Received) {
+        if ($event === null) {
             return;
         }
 
@@ -72,15 +75,15 @@ class ApplyGatewayPayment implements ShouldQueue
             return;
         }
 
-        $event->forceFill(['status' => WebhookEventStatus::Processed])->save();
+        $event->update(['status' => WebhookEventStatus::Processed]);
     }
 
     /** A refused callback is kept with its reason so staff can see what arrived. */
     private function fail(WebhookEvent $event, string $reason): void
     {
-        $event->forceFill([
+        $event->update([
             'status' => WebhookEventStatus::Failed,
             'failure_reason' => Str::limit($reason, 250),
-        ])->save();
+        ]);
     }
 }

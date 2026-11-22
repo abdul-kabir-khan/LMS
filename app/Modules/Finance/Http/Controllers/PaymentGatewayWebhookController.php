@@ -6,10 +6,10 @@ namespace App\Modules\Finance\Http\Controllers;
 
 use App\Modules\Finance\Enums\GatewayCallbackStatus;
 use App\Modules\Finance\Enums\WebhookEventStatus;
+use App\Modules\Finance\Gateways\GatewayCallback;
 use App\Modules\Finance\Gateways\PaymentGateway;
 use App\Modules\Finance\Jobs\ApplyGatewayPayment;
 use App\Modules\Finance\Models\WebhookEvent;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -33,7 +33,7 @@ final class PaymentGatewayWebhookController
         }
 
         if (! $gateway->verifySignature($payload, $request->headers->all())) {
-            $this->store($gateway, $payload, WebhookEventStatus::Invalid, 'Signature verification failed.');
+            $this->storeInvalid($gateway, $payload, 'Signature verification failed.');
 
             return response()->json(['status' => 'invalid_signature'], 401);
         }
@@ -41,27 +41,20 @@ final class PaymentGatewayWebhookController
         try {
             $callback = $gateway->parseCallback($payload);
         } catch (InvalidArgumentException $exception) {
-            $this->store($gateway, $payload, WebhookEventStatus::Invalid, $exception->getMessage());
+            $this->storeInvalid($gateway, $payload, $exception->getMessage());
 
             return response()->json(['status' => 'unreadable_callback'], 400);
         }
 
-        try {
-            $event = WebhookEvent::create([
-                'provider' => $gateway->name(),
-                'event_id' => $callback->eventId,
-                'gateway_txn_id' => $callback->transactionId,
-                'payload' => $payload,
-                'status' => WebhookEventStatus::Received,
-                'received_at' => now(),
-            ]);
-        } catch (UniqueConstraintViolationException) {
+        $event = $this->storeReceived($gateway, $payload, $callback);
+
+        if ($event === null) {
             // The provider retried: the first delivery already owns this transaction.
             return response()->json(['status' => 'duplicate'], 200);
         }
 
         if ($callback->status !== GatewayCallbackStatus::Succeeded) {
-            $event->forceFill(['status' => WebhookEventStatus::Ignored])->save();
+            $event->update(['status' => WebhookEventStatus::Ignored]);
 
             return response()->json(['status' => 'ignored'], 200);
         }
@@ -71,16 +64,46 @@ final class PaymentGatewayWebhookController
         return response()->json(['status' => 'accepted'], 202);
     }
 
-    private function store(
+    /**
+     * Claim the provider's transaction, or report that it is already claimed.
+     *
+     * `insertOrIgnore` makes this a single atomic statement: a duplicate is
+     * reported by the affected-row count rather than by a unique violation, which
+     * would abort any surrounding transaction on Postgres.
+     */
+    private function storeReceived(
         PaymentGateway $gateway,
         string $payload,
-        WebhookEventStatus $status,
-        string $reason,
-    ): void {
+        GatewayCallback $callback,
+    ): ?WebhookEvent {
+        $inserted = WebhookEvent::query()->insertOrIgnore([
+            'provider' => $gateway->name(),
+            'event_id' => $callback->eventId,
+            'gateway_txn_id' => $callback->transactionId,
+            'payload' => $payload,
+            'status' => WebhookEventStatus::Received->value,
+            'received_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        if ($inserted === 0) {
+            return null;
+        }
+
+        return WebhookEvent::query()
+            ->where('provider', $gateway->name())
+            ->where('gateway_txn_id', $callback->transactionId)
+            ->sole();
+    }
+
+    /** An untrusted callback is kept so a refused delivery can still be audited. */
+    private function storeInvalid(PaymentGateway $gateway, string $payload, string $reason): void
+    {
         WebhookEvent::create([
             'provider' => $gateway->name(),
             'payload' => $payload,
-            'status' => $status,
+            'status' => WebhookEventStatus::Invalid,
             'failure_reason' => $reason,
             'received_at' => now(),
         ]);

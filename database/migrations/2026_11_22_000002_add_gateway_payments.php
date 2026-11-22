@@ -24,10 +24,7 @@ return new class extends Migration
             $table->string('gateway_txn_id', 120)->nullable()->unique();
         });
 
-        // A gateway payment is still a payment, so the method set grows by one.
-        Schema::table('payments', function (Blueprint $table): void {
-            $table->enum('method', ['cash', 'bank', 'gateway'])->default('cash')->change();
-        });
+        $this->widenMethodToIncludeGateway();
 
         Schema::create('webhook_events', function (Blueprint $table): void {
             $table->id();
@@ -50,10 +47,36 @@ return new class extends Migration
     {
         Schema::dropIfExists('webhook_events');
 
+        // The method set is left widened on purpose: narrowing it again would
+        // reject any gateway payment still on record, and this rollback only has
+        // to undo the column it added.
         Schema::table('payments', function (Blueprint $table): void {
-            $table->enum('method', ['cash', 'bank'])->default('cash')->change();
             $table->dropUnique(['gateway_txn_id']);
             $table->dropColumn('gateway_txn_id');
+        });
+    }
+
+    /**
+     * Add `gateway` to the payment method set.
+     *
+     * Postgres cannot put a CHECK inside ALTER COLUMN TYPE, which is exactly what
+     * Laravel's enum(...)->change() compiles to, so the constraint is replaced on
+     * its own there. SQLite has no constraint to alter: it rebuilds the table from
+     * the column definition.
+     */
+    private function widenMethodToIncludeGateway(): void
+    {
+        $connection = Schema::getConnection();
+
+        if ($connection->getDriverName() === 'pgsql') {
+            $connection->statement('ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_method_check');
+            $connection->statement("ALTER TABLE payments ADD CONSTRAINT payments_method_check CHECK (method IN ('cash', 'bank', 'gateway'))");
+
+            return;
+        }
+
+        Schema::table('payments', function (Blueprint $table): void {
+            $table->enum('method', ['cash', 'bank', 'gateway'])->default('cash')->change();
         });
     }
 };
