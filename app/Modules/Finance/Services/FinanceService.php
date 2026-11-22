@@ -15,12 +15,15 @@ use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Models\InvoiceLine;
 use App\Modules\Finance\Models\LedgerEntry;
 use App\Modules\Finance\Models\Payment;
+use App\Modules\Finance\Models\Receipt;
+use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Services\SequenceAllocator;
 use App\Support\Money;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Money operations for an enrollment: fee assignment snapshot, discount approval,
@@ -37,6 +40,7 @@ final class FinanceService
 
     public function __construct(
         private readonly SequenceAllocator $sequences,
+        private readonly ReceiptPdf $receipts,
     ) {}
 
     /**
@@ -290,6 +294,76 @@ final class FinanceService
 
             return $payment;
         });
+    }
+
+    /**
+     * Issue the numbered receipt for a payment, idempotently.
+     *
+     * The number comes from the platform sequence per branch per year, so it is
+     * unique, sequential and never reused (FR-FIN-07). The PDF is rendered once
+     * and stored as a private file; asking twice returns the receipt that already
+     * exists rather than a second document, because a payment is receipted once.
+     */
+    public function issueReceiptFor(Payment $payment, ?CarbonInterface $issuedAt = null): Receipt
+    {
+        // @allow-cross-branch: the receipt is addressed by its payment, already authorized by the caller.
+        $existing = Receipt::withoutBranchScope(fn (): ?Receipt => Receipt::query()
+            ->where('payment_id', $payment->getKey())
+            ->first());
+
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $issuedAt ??= now();
+
+        return DB::transaction(function () use ($payment, $issuedAt): Receipt {
+            $payment->loadMissing('invoice.branch');
+
+            $branchCode = $payment->invoice->branch->code;
+            $sequence = $this->sequences->next("receipt_number:{$branchCode}:{$issuedAt->year}");
+
+            $receipt = Receipt::create([
+                'number' => 'RCPT-'.$branchCode.'-'.$issuedAt->year.'-'.str_pad((string) $sequence, 5, '0', STR_PAD_LEFT),
+                'payment_id' => $payment->getKey(),
+                'branch_id' => $payment->branch_id,
+                'issued_at' => $issuedAt->toDateString(),
+            ]);
+
+            $file = $this->storeReceiptPdf($receipt, $this->receipts->render($receipt));
+
+            $receipt->forceFill(['pdf_file_id' => $file->getKey()])->save();
+
+            return $receipt->fresh(['payment', 'pdfFile']);
+        });
+    }
+
+    /**
+     * Store the rendered document and record its metadata, mirroring every other
+     * private file in the platform: the bytes live on a disk, the row holds the key.
+     */
+    private function storeReceiptPdf(Receipt $receipt, string $pdf): File
+    {
+        $disk = (string) config('institute.documents_disk', 'local');
+        $key = 'receipts/'.$receipt->branch_id.'/'.$receipt->number.'.pdf';
+
+        Storage::disk($disk)->put($key, $pdf);
+
+        /** @var File $file */
+        $file = File::query()->create([
+            'disk' => $disk,
+            'key' => $key,
+            'original_name' => $receipt->number.'.pdf',
+            'mime' => 'application/pdf',
+            'size' => strlen($pdf),
+            'checksum' => hash('sha256', $pdf),
+            'visibility' => 'private',
+            'uploaded_by' => auth()->id(),
+            'attachable_type' => $receipt->getMorphClass(),
+            'attachable_id' => $receipt->getKey(),
+        ]);
+
+        return $file;
     }
 
     /** @return Collection<int, Invoice> */

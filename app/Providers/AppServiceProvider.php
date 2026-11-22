@@ -26,6 +26,7 @@ use App\Modules\Finance\Models\FeeAssignment;
 use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Models\InvoiceLine;
 use App\Modules\Finance\Models\Payment;
+use App\Modules\Finance\Models\Receipt;
 use App\Modules\Finance\Policies\DiscountPolicy;
 use App\Modules\Finance\Policies\InvoicePolicy;
 use App\Modules\Platform\Models\Branch;
@@ -140,6 +141,7 @@ class AppServiceProvider extends ServiceProvider
         Invoice::observe($observer);
         InvoiceLine::observe($observer);
         Payment::observe($observer);
+        Receipt::observe($observer);
     }
 
     /**

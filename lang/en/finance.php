@@ -89,6 +89,22 @@ return [
         'outstanding_hint' => 'Outstanding on this invoice: :amount.',
     ],
 
+    'receipt' => [
+        'label' => 'Receipt',
+        'plural' => 'Receipts',
+        'title' => 'Receipt :number',
+        'number' => 'Receipt no.',
+        'issued_at' => 'Issued on',
+        'student' => 'Student',
+        'invoice' => 'Invoice',
+        'method' => 'Method',
+        'reference' => 'Reference',
+        'collected_by' => 'Collected by',
+        'no_collector' => 'Online payment',
+        'amount' => 'Amount paid',
+        'footer' => 'This is a computer-generated receipt. No signature is required.',
+    ],
+
     'payment_method' => [
         'cash' => 'Cash',
         'bank' => 'Bank transfer',
