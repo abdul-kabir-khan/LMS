@@ -300,6 +300,78 @@ final class FinanceTest extends TestCase
         $this->assertSame(4_000_000, $invoice->amount_paisa);
     }
 
+    public function test_regenerating_an_invoice_does_not_reprice_an_issued_invoice(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+        $originalNumber = $invoice->number;
+
+        // A discount approved after issuance changes the assignment, not the invoice.
+        $approver = User::factory()->create();
+        $approver->assignRole('accountant');
+
+        $discount = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Fixed,
+            'value_paisa' => 1_000_000,
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        app(ApproveDiscountAction::class)->handle($discount, $approver);
+
+        $this->assertSame(4_000_000, $assignment->refresh()->payable_paisa);
+
+        $regenerated = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $this->assertSame($invoice->id, $regenerated->id);
+        $this->assertSame(5_000_000, $regenerated->amount_paisa, 'An issued invoice must not be re-priced.');
+        $this->assertSame($originalNumber, $regenerated->number);
+        $this->assertSame(
+            $regenerated->amount_paisa,
+            $regenerated->lines->sum(fn (InvoiceLine $line): int => $line->total_paisa),
+        );
+    }
+
+    public function test_completing_a_draft_invoice_prices_it_and_rebuilds_its_lines(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+        $assignment = app(FinanceService::class)->assignFeeFor($enrollment);
+
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        // Put the invoice back into draft to model a draft that awaited pricing.
+        $invoice->forceFill(['status' => InvoiceStatus::Draft])->save();
+
+        $approver = User::factory()->create();
+        $approver->assignRole('accountant');
+
+        $discount = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Fixed,
+            'value_paisa' => 500_000,
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        app(ApproveDiscountAction::class)->handle($discount, $approver);
+
+        $this->assertSame(4_500_000, $assignment->refresh()->payable_paisa);
+
+        $issued = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $this->assertSame(InvoiceStatus::Issued, $issued->status);
+        $this->assertSame(4_500_000, $issued->amount_paisa);
+        $this->assertSame(
+            $issued->amount_paisa,
+            $issued->lines->sum(fn (InvoiceLine $line): int => $line->total_paisa),
+        );
+    }
+
     public function test_voiding_an_invoice_requires_the_manage_permission(): void
     {
         $this->seed(RolesAndPermissionsSeeder::class);

@@ -122,10 +122,12 @@ final class FinanceService
     /**
      * Generate an invoice for an enrollment, idempotently per `(enrollment_id, plan_key)`.
      *
-     * If an issued/paid invoice already exists for that enrollment + plan, it is
-     * returned. If only a draft exists, it is completed. Otherwise a new invoice is
-     * created with lines derived from the fee assignment, issued with a sequential
-     * number, and the fee assignment's payable amount is the authoritative total.
+     * If an issued/paid/void invoice already exists for that enrollment + plan, it is
+     * returned untouched: an issued invoice is a committed record, so a later
+     * discount or fee change never re-prices it behind the student's back. If only
+     * a draft exists, it is completed. Otherwise a new invoice is created with lines
+     * derived from the fee assignment, issued with a sequential number, and the fee
+     * assignment's payable amount is the authoritative total.
      *
      * For slice 1 the only supported plan is `full`, which issues one invoice for
      * the entire payable balance. Installments are a later slice.
@@ -285,24 +287,33 @@ final class FinanceService
         ?CarbonInterface $dueDate,
         FeeAssignment $assignment,
     ): Invoice {
-        if ($issue && ! $invoice->isSettled()) {
-            $issuedAt = $issuedAt ?? now();
-            $dueDate = $dueDate ?? now()->addDays(30);
+        // Only a draft may still change. Anything else (issued, paid, void) is a
+        // committed record and is returned as it stands.
+        if (! $issue || $invoice->status !== InvoiceStatus::Draft) {
+            return $invoice->fresh(['lines', 'feeAssignment', 'branch', 'enrollment.branch']);
+        }
+
+        $issuedAt = $issuedAt ?? now();
+        $dueDate = $dueDate ?? now()->addDays(30);
+
+        return DB::transaction(function () use ($invoice, $issuedAt, $dueDate, $assignment): Invoice {
+            // A draft was priced when it was created; if the fee assignment moved
+            // since then (for example a discount was approved), re-price it and
+            // rebuild its lines so the total still equals the sum of the lines.
+            if ($invoice->amount_paisa !== $assignment->payable_paisa) {
+                $invoice->lines()->delete();
+                $this->addLinesFor($invoice, $assignment);
+            }
 
             $invoice->forceFill([
                 'issued_at' => $issuedAt->toDateString(),
                 'due_date' => $dueDate->toDateString(),
                 'amount_paisa' => $assignment->payable_paisa,
                 'status' => InvoiceStatus::Issued,
+                'number' => $invoice->number ?? $this->numberForEnrollment($invoice->enrollment),
             ])->save();
 
-            if ($invoice->number === null) {
-                $invoice->forceFill([
-                    'number' => $this->numberForEnrollment($invoice->enrollment),
-                ])->save();
-            }
-        }
-
-        return $invoice->fresh(['lines', 'feeAssignment', 'branch', 'enrollment.branch']);
+            return $invoice->fresh(['lines', 'feeAssignment', 'branch', 'enrollment.branch']);
+        });
     }
 }
