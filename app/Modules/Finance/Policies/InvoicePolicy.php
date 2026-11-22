@@ -9,8 +9,8 @@ use App\Modules\Platform\Models\User;
 
 /**
  * Invoices are financial history: they are viewed and managed by branch staff and
- * accountants, never deleted. Settling an invoice is a paid/void transition, not a
- * deletion — that belongs to a later slice (payments + ledger).
+ * accountants, never deleted. Settling one happens through a recorded payment (see
+ * recordPayment); voiding is staff work and is refused once money has been taken.
  */
 final class InvoicePolicy
 {
@@ -32,6 +32,12 @@ final class InvoicePolicy
     public function update(User $user, Invoice $invoice): bool
     {
         return $user->can('finance.invoice.manage') && $this->withinBranch($user, $invoice);
+    }
+
+    /** Recording a payment takes money, so it needs the payment permission. */
+    public function recordPayment(User $user, Invoice $invoice): bool
+    {
+        return $user->can('finance.payment.record') && $this->withinBranch($user, $invoice);
     }
 
     /** Voiding removes the invoice from what the student owes; it needs manage rights. */

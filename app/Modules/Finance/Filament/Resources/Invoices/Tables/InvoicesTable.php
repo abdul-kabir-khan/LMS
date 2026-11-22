@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace App\Modules\Finance\Filament\Resources\Invoices\Tables;
 
+use App\Modules\Finance\Actions\RecordPaymentAction;
 use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Enums\PaymentMethod;
 use App\Modules\Finance\Models\Invoice;
 use App\Support\Money;
+use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -73,6 +79,7 @@ class InvoicesTable
             ->recordActions([
                 EditAction::make()
                     ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Issued),
+                self::recordPaymentAction(),
                 self::voidAction(),
             ])
             ->toolbarActions([
@@ -80,11 +87,67 @@ class InvoicesTable
             ]);
     }
 
+    private static function recordPaymentAction(): Action
+    {
+        return Action::make('recordPayment')
+            ->label(__('finance.payment.record'))
+            ->icon('heroicon-o-banknotes')
+            ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Issued
+                && auth()->user()?->can('recordPayment', $record) === true)
+            ->form(fn (Invoice $record): array => [
+                TextInput::make('amount_rupees')
+                    ->label(__('finance.payment.amount'))
+                    ->numeric()
+                    ->required()
+                    ->helperText(__('finance.payment.outstanding_hint', ['amount' => $record->outstanding()->format()])),
+
+                Select::make('method')
+                    ->label(__('finance.payment.method'))
+                    ->options(PaymentMethod::class)
+                    ->default(PaymentMethod::Cash->value)
+                    ->required(),
+
+                DatePicker::make('paid_at')
+                    ->label(__('finance.payment.paid_at'))
+                    ->default(now())
+                    ->required(),
+
+                TextInput::make('reference')
+                    ->label(__('finance.payment.reference'))
+                    ->required()
+                    ->maxLength(120),
+            ])
+            ->action(function (array $data, Invoice $record): void {
+                Gate::authorize('recordPayment', $record);
+
+                try {
+                    $payment = app(RecordPaymentAction::class)->handle(
+                        $record,
+                        Money::fromRupees((string) $data['amount_rupees'])->toPaisa(),
+                        PaymentMethod::from((string) $data['method']),
+                        auth()->user() ?? throw new \RuntimeException('No authenticated actor.'),
+                        Carbon::parse((string) $data['paid_at']),
+                        (string) $data['reference'],
+                    );
+
+                    Notification::make()
+                        ->success()
+                        ->title(__('finance.payment.recorded', ['amount' => $payment->amount()->format()]))
+                        ->send();
+                } catch (\Throwable $exception) {
+                    Notification::make()
+                        ->danger()
+                        ->title($exception->getMessage())
+                        ->send();
+                }
+            });
+    }
+
     private static function voidAction(): Action
     {
         return Action::make('void')
             ->label(__('finance.invoice.void'))
-            ->icon('heroicon-o-ban')
+            ->icon('heroicon-o-no-symbol')
             ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Issued
                 && auth()->user()?->can('void', $record) === true)
             ->action(function (Invoice $record): void {
@@ -96,6 +159,16 @@ class InvoicesTable
                     Notification::make()
                         ->danger()
                         ->title(__('finance.invoice.not_voidable'))
+                        ->send();
+
+                    return;
+                }
+
+                // Voiding an invoice that has taken money would strand the payment.
+                if ($record->payments()->exists()) {
+                    Notification::make()
+                        ->danger()
+                        ->title(__('finance.invoice.cannot_void_with_payments'))
                         ->send();
 
                     return;

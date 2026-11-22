@@ -10,10 +10,13 @@ use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Models\FeeStructure;
 use App\Modules\Academics\Services\EnrollmentService;
 use App\Modules\Finance\Actions\ApproveDiscountAction;
+use App\Modules\Finance\Actions\RecordPaymentAction;
 use App\Modules\Finance\Actions\RejectDiscountAction;
 use App\Modules\Finance\Enums\DiscountStatus;
 use App\Modules\Finance\Enums\DiscountType;
 use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Enums\LedgerAccount;
+use App\Modules\Finance\Enums\PaymentMethod;
 use App\Modules\Finance\Filament\Resources\Discounts\Pages\ListDiscounts;
 use App\Modules\Finance\Filament\Resources\Invoices\Pages\EditInvoice;
 use App\Modules\Finance\Filament\Resources\Invoices\Pages\ListInvoices;
@@ -21,6 +24,8 @@ use App\Modules\Finance\Models\Discount;
 use App\Modules\Finance\Models\FeeAssignment;
 use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Models\InvoiceLine;
+use App\Modules\Finance\Models\LedgerEntry;
+use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Platform\Models\AuditLog;
 use App\Modules\Platform\Models\Branch;
@@ -532,6 +537,205 @@ final class FinanceTest extends TestCase
         $this->assertNotNull($found, 'inForceFor should find a fee structure whose effective_from is today.');
         $this->assertSame($feeStructure->id, $found->id);
         $this->assertSame($today, $found->effective_from->toDateString());
+    }
+
+    public function test_recording_a_payment_reduces_the_outstanding_balance_and_posts_to_the_ledger(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        $payment = app(RecordPaymentAction::class)->handle(
+            $invoice,
+            amountPaisa: 2_000_000,
+            method: PaymentMethod::Cash,
+            collector: $accountant,
+            reference: 'CASH-1042',
+        );
+
+        $this->assertSame(2_000_000, $payment->amount_paisa);
+        $this->assertSame(PaymentMethod::Cash, $payment->method);
+        $this->assertSame($accountant->id, $payment->recorded_by);
+        $this->assertSame('CASH-1042', $payment->reference);
+
+        $invoice->refresh();
+        $this->assertSame(InvoiceStatus::Issued, $invoice->status);
+        $this->assertSame(3_000_000, $invoice->outstanding()->toPaisa(), 'A partial payment leaves the rest owed.');
+
+        $entry = LedgerEntry::query()->sole();
+
+        $this->assertSame(LedgerAccount::FeeRevenue, $entry->account);
+        $this->assertSame(0, $entry->debit_paisa);
+        $this->assertSame(2_000_000, $entry->credit_paisa);
+        $this->assertSame($payment->getMorphClass(), $entry->reference_type);
+        $this->assertSame($payment->id, (int) $entry->reference_id);
+        $this->assertTrue($entry->reference?->is($payment), 'The ledger entry must point back at the payment.');
+
+        $this->assertTrue(AuditLog::query()
+            ->where('entity_type', Payment::class)
+            ->where('action', Payment::class.'.created')
+            ->exists(), 'Recording a payment must be audited.');
+    }
+
+    public function test_paying_the_outstanding_balance_settles_the_invoice(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 3_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        $action = app(RecordPaymentAction::class);
+
+        $action->handle($invoice, 1_000_000, PaymentMethod::Bank, $accountant, reference: 'TRX-9');
+
+        $this->assertSame(InvoiceStatus::Issued, $invoice->fresh()->status);
+
+        $action->handle($invoice, 2_000_000, PaymentMethod::Cash, $accountant, reference: 'CASH-7');
+
+        $invoice->refresh();
+
+        $this->assertSame(InvoiceStatus::Paid, $invoice->status);
+        $this->assertSame(0, $invoice->outstanding()->toPaisa());
+        $this->assertSame(2, LedgerEntry::query()->count(), 'Every payment posts exactly one ledger entry.');
+    }
+
+    public function test_a_payment_cannot_exceed_the_outstanding_balance(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        try {
+            app(RecordPaymentAction::class)->handle($invoice, 1_000_001, PaymentMethod::Cash, $accountant, reference: 'CASH-1');
+            $this->fail('An overpayment must be refused, not silently turned into credit.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertSame('A payment cannot exceed the outstanding balance.', $exception->getMessage());
+        }
+
+        $this->assertSame(0, Payment::query()->count());
+        $this->assertSame(0, LedgerEntry::query()->count());
+        $this->assertSame(1_000_000, $invoice->fresh()->outstanding()->toPaisa());
+    }
+
+    public function test_a_payment_cannot_be_recorded_against_a_void_invoice(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+        $invoice->forceFill(['status' => InvoiceStatus::Void])->save();
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        try {
+            app(RecordPaymentAction::class)->handle($invoice, 100_000, PaymentMethod::Cash, $accountant, reference: 'CASH-2');
+            $this->fail('A void invoice must not take money.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertSame('Only an issued invoice can take a payment.', $exception->getMessage());
+        }
+
+        $this->assertSame(0, Payment::query()->count());
+    }
+
+    public function test_recording_a_payment_requires_the_payment_permission_in_the_same_branch(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        // Institute owners can view invoices but do not take money.
+        $owner = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $owner->assignRole('institute_owner');
+
+        $otherBranch = User::factory()->create(['branch_id' => Branch::factory()->create(['code' => 'OTB'])->id]);
+        $otherBranch->assignRole('accountant');
+
+        $this->assertTrue(Gate::forUser($accountant)->allows('recordPayment', $invoice));
+        $this->assertFalse(Gate::forUser($owner)->allows('recordPayment', $invoice));
+        $this->assertFalse(Gate::forUser($otherBranch)->allows('recordPayment', $invoice));
+    }
+
+    public function test_ledger_entries_are_append_only(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        app(RecordPaymentAction::class)->handle($invoice, 400_000, PaymentMethod::Cash, $accountant, reference: 'CASH-3');
+
+        $entry = LedgerEntry::query()->sole();
+
+        try {
+            $entry->forceFill(['credit_paisa' => 1])->save();
+            $this->fail('A ledger entry must never be updated.');
+        } catch (\LogicException $exception) {
+            $this->assertSame('Ledger entries are append-only and cannot be updated.', $exception->getMessage());
+        }
+
+        try {
+            $entry->delete();
+            $this->fail('A ledger entry must never be deleted.');
+        } catch (\LogicException $exception) {
+            $this->assertSame('Ledger entries are append-only and cannot be deleted.', $exception->getMessage());
+        }
+
+        $this->assertSame(400_000, $entry->fresh()->credit_paisa);
+    }
+
+    public function test_an_invoice_that_has_taken_a_payment_cannot_be_voided(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        app(RecordPaymentAction::class)->handle($invoice, 300_000, PaymentMethod::Cash, $accountant, reference: 'CASH-4');
+
+        $this->actingAs($accountant);
+        app(BranchContext::class)->set($invoice->branch_id);
+
+        // The action is hidden for a settled invoice, but a crafted payload can
+        // still reach its handler, which must refuse to strand the payment.
+        $action = Livewire::test(ListInvoices::class)
+            ->instance()
+            ->getTable()
+            ->getAction('void');
+
+        $this->assertNotNull($action, 'The void action must exist on the invoice table.');
+
+        $action->record($invoice)->call();
+
+        $this->assertSame(InvoiceStatus::Issued, $invoice->fresh()->status);
     }
 
     /** @return array{Enrollment, FeeStructure} */

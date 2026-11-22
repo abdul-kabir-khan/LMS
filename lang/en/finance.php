@@ -24,6 +24,7 @@ return [
         'void' => 'Void',
         'voided' => 'Invoice voided.',
         'not_voidable' => 'Only an issued invoice can be voided.',
+        'cannot_void_with_payments' => 'This invoice has recorded payments, so it can no longer be voided.',
         'amount' => 'Amount (PKR)',
         'amount_hint' => 'The authoritative total, derived from the fee assignment.',
         'status' => 'Status',
@@ -74,5 +75,20 @@ return [
     'discount_type' => [
         'fixed' => 'Fixed amount',
         'percent' => 'Percentage',
+    ],
+
+    'payment' => [
+        'record' => 'Record payment',
+        'recorded' => 'Payment of :amount recorded.',
+        'amount' => 'Amount (PKR)',
+        'method' => 'Method',
+        'paid_at' => 'Paid on',
+        'reference' => 'Reference',
+        'outstanding_hint' => 'Outstanding on this invoice: :amount.',
+    ],
+
+    'payment_method' => [
+        'cash' => 'Cash',
+        'bank' => 'Bank transfer',
     ],
 ];

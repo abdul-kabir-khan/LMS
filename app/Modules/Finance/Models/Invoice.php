@@ -23,8 +23,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * Generation is idempotent per `(enrollment_id, plan_key)`, so re-running the
  * invoice action never duplicates an invoice for the same enrollment + plan.
  *
- * Payments, ledger entries and receipts are later slices; this slice issues a
- * single full-balance invoice and stops at `issued`.
+ * Recorded payments settle it: the outstanding balance is the total minus what
+ * has been paid. Receipts and refunds are later slices.
  */
 class Invoice extends Model
 {
@@ -80,18 +80,30 @@ class Invoice extends Model
         return $this->hasMany(InvoiceLine::class);
     }
 
+    /** @return HasMany<Payment, $this> */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
     public function total(): Money
     {
         return Money::fromPaisa($this->amount_paisa);
     }
 
-    /** The amount still owed; for slice 1 this is the full amount until paid/void. */
+    /** The amount still owed: the total minus what has been paid, never negative. */
     public function outstanding(): Money
     {
-        return match ($this->status) {
-            InvoiceStatus::Paid, InvoiceStatus::Void => Money::zero(),
-            default => $this->total(),
-        };
+        if ($this->status === InvoiceStatus::Void) {
+            return Money::zero();
+        }
+
+        return Money::fromPaisa(max(0, $this->amount_paisa - $this->paidPaisa()));
+    }
+
+    public function paidPaisa(): int
+    {
+        return (int) $this->payments()->sum('amount_paisa');
     }
 
     public function isIssued(): bool

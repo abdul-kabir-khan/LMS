@@ -7,10 +7,14 @@ namespace App\Modules\Finance\Services;
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Finance\Enums\DiscountStatus;
 use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Enums\LedgerAccount;
+use App\Modules\Finance\Enums\PaymentMethod;
 use App\Modules\Finance\Models\Discount;
 use App\Modules\Finance\Models\FeeAssignment;
 use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Models\InvoiceLine;
+use App\Modules\Finance\Models\LedgerEntry;
+use App\Modules\Finance\Models\Payment;
 use App\Modules\Platform\Services\SequenceAllocator;
 use App\Support\Money;
 use Carbon\CarbonInterface;
@@ -20,7 +24,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Money operations for an enrollment: fee assignment snapshot, discount approval,
- * and idempotent invoice generation (ROADMAP Phase 4, slice 1).
+ * idempotent invoice generation, and payments against an invoice.
  *
  * Amounts are stored, not recomputed later (ADR-011). The invoice is derived from
  * the fee assignment, which is derived from the enrollment's locked fee, which is
@@ -190,6 +194,73 @@ final class FinanceService
         $seq = $this->sequences->next("invoice_number:{$branchCode}");
 
         return 'INV-'.$branchCode.'-'.str_pad((string) $seq, 5, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Record an offline payment against an issued invoice and post it to the ledger.
+     *
+     * The balance is checked inside a row lock on the invoice, so two collectors
+     * cannot both take the last outstanding paisa. Paying the balance in full
+     * settles the invoice; anything less leaves it issued with a smaller balance.
+     * An overpayment is refused rather than silently accepted as credit.
+     *(FR-FIN-05, FR-FIN-11).
+     */
+    public function recordPayment(
+        Invoice $invoice,
+        int $amountPaisa,
+        PaymentMethod $method,
+        Model $collector,
+        ?CarbonInterface $paidAt = null,
+        ?string $reference = null,
+    ): Payment {
+        if ($amountPaisa <= 0) {
+            throw new \InvalidArgumentException('A payment must be greater than zero.');
+        }
+
+        $paidAt ??= now();
+
+        return DB::transaction(function () use ($invoice, $amountPaisa, $method, $collector, $paidAt, $reference): Payment {
+            // @allow-cross-branch: the invoice is addressed by primary key after its policy check.
+            $locked = Invoice::withoutBranchScope(fn (): Invoice => Invoice::query()
+                ->lockForUpdate()
+                ->findOrFail($invoice->getKey()));
+
+            if ($locked->status !== InvoiceStatus::Issued) {
+                throw new \InvalidArgumentException('Only an issued invoice can take a payment.');
+            }
+
+            $outstanding = $locked->amount_paisa - $locked->paidPaisa();
+
+            if ($amountPaisa > $outstanding) {
+                throw new \InvalidArgumentException('A payment cannot exceed the outstanding balance.');
+            }
+
+            $payment = Payment::create([
+                'invoice_id' => $locked->getKey(),
+                'branch_id' => $locked->branch_id,
+                'method' => $method,
+                'amount_paisa' => $amountPaisa,
+                'paid_at' => $paidAt,
+                'reference' => $reference,
+                'recorded_by' => $collector->getKey(),
+            ]);
+
+            // Money in is revenue credited; a refund would later debit this account.
+            LedgerEntry::create([
+                'entry_date' => $paidAt->toDateString(),
+                'account' => LedgerAccount::FeeRevenue,
+                'debit_paisa' => 0,
+                'credit_paisa' => $amountPaisa,
+                'reference_type' => $payment->getMorphClass(),
+                'reference_id' => $payment->getKey(),
+            ]);
+
+            if ($amountPaisa === $outstanding) {
+                $locked->forceFill(['status' => InvoiceStatus::Paid])->save();
+            }
+
+            return $payment;
+        });
     }
 
     /** @return Collection<int, Invoice> */
