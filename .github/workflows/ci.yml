@@ -148,13 +148,12 @@ jobs:
           echo "MinIO never accepted the bucket creation" >&2
           exit 1
 
+      # Migrating is also the only proof the migrations apply to the real dialect:
+      # a column constraint change can pass on sqlite and never apply here, because
+      # Laravel's enum(...)->change() compiles to SQL Postgres rejects. Apply, roll
+      # back and re-apply, so the rollback path is covered and /health still has a
+      # migrated database to report on.
       - name: Migrate the real database
-        run: php artisan migrate --force --ansi
-
-      # A column constraint change can pass on sqlite and never apply here:
-      # Laravel's enum(...)->change() compiles to SQL that Postgres rejects. Prove
-      # the migrations apply, roll back and re-apply on the real dialect.
-      - name: Migrations round-trip on Postgres
         run: |
           php artisan migrate:fresh --force --ansi
           php artisan migrate:rollback --step=1 --force --ansi
