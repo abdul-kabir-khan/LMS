@@ -151,6 +151,15 @@ jobs:
       - name: Migrate the real database
         run: php artisan migrate --force --ansi
 
+      # A column constraint change can pass on sqlite and never apply here:
+      # Laravel's enum(...)->change() compiles to SQL that Postgres rejects. Prove
+      # the migrations apply, roll back and re-apply on the real dialect.
+      - name: Migrations round-trip on Postgres
+        run: |
+          php artisan migrate:fresh --force --ansi
+          php artisan migrate:rollback --step=1 --force --ansi
+          php artisan migrate --force --ansi
+
       - name: Exercise /health
         run: |
           php artisan serve --host=127.0.0.1 --port=8000 > /tmp/serve.log 2>&1 &
@@ -173,6 +182,20 @@ jobs:
           jq -e '.checks.database.ok and .checks.database.detail == "pgsql"' /tmp/health.json
           jq -e '.checks.redis.ok and .checks.redis.detail == "PONG"' /tmp/health.json
           jq -e '.checks.storage.ok and .checks.storage.detail == "s3"' /tmp/health.json
+
+      # Money and the callback path own the dialect-sensitive schema: enum check
+      # constraints, unique transaction ids and the transaction a callback runs
+      # inside. They go first so a failure names the slice, not the whole suite;
+      # --fail-on-skipped proves they actually ran against Postgres.
+      - name: Finance and payment webhooks against Postgres
+        run: ./vendor/bin/phpunit --filter='FinanceTest|PaymentWebhookTest' --fail-on-skipped
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: ims
+          DB_USERNAME: ims
+          DB_PASSWORD: secret
 
       # The sqlite unit suite fakes the dialect. The full suite against the real
       # Postgres service here catches dialect differences (JSON, case sensitivity,
