@@ -693,7 +693,7 @@ final class FinanceTest extends TestCase
         app(BranchContext::class)->set($invoice->branch_id);
 
         Livewire::test(ListInvoices::class)
-            ->assertTableColumnFormattedStateSet('payments_sum_amount_paisa', 'Rs 20,000.00', $invoice)
+            ->assertTableColumnFormattedStateSet('paid_paisa', 'Rs 20,000.00', $invoice)
             ->assertTableColumnFormattedStateSet('outstanding', 'Rs 30,000.00', $invoice);
     }
 

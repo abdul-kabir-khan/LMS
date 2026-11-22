@@ -91,6 +91,11 @@ class Invoice extends Model
         return Money::fromPaisa($this->amount_paisa);
     }
 
+    public function paid(): Money
+    {
+        return Money::fromPaisa($this->paidPaisa());
+    }
+
     /** The amount still owed: the total minus what has been paid, never negative. */
     public function outstanding(): Money
     {

@@ -50,9 +50,9 @@ class InvoicesTable
                     ->sortable()
                     ->alignEnd(),
 
-                TextColumn::make('payments_sum_amount_paisa')
+                TextColumn::make('paid_paisa')
                     ->label(__('finance.invoice.paid'))
-                    ->formatStateUsing(fn (int|string|null $state): string => Money::fromPaisa((int) $state)->format())
+                    ->state(fn (Invoice $record): string => $record->paid()->format())
                     ->alignEnd(),
 
                 TextColumn::make('outstanding')
