@@ -48,6 +48,8 @@ return [
         'type' => 'Type',
         'fixed_value' => 'Amount (PKR)',
         'percent_value' => 'Percentage',
+        'value' => 'Value',
+        'percent_amount' => ':value%',
         'value_hint' => 'For a fixed discount this is the rupee amount; for a percentage it is the percent (e.g. 10 for 10%).',
         'reason' => 'Reason',
         'status' => 'Status',

@@ -25,10 +25,14 @@ class InvoiceForm
                     ->label(__('finance.invoice.due_date'))
                     ->required(),
 
+                // The total is derived from the fee assignment, so the form shows
+                // it but never writes it back: readOnly() only stops edits in the
+                // browser, while dehydrated(false) keeps it out of the saved data.
                 TextInput::make('amount_paisa')
                     ->label(__('finance.invoice.amount'))
                     ->numeric()
                     ->readOnly()
+                    ->dehydrated(false)
                     ->formatStateUsing(fn (int $state): string => Money::fromPaisa($state)->toDecimalString())
                     ->helperText(__('finance.invoice.amount_hint')),
 

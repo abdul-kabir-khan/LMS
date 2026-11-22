@@ -14,6 +14,8 @@ use App\Modules\Finance\Actions\RejectDiscountAction;
 use App\Modules\Finance\Enums\DiscountStatus;
 use App\Modules\Finance\Enums\DiscountType;
 use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Filament\Resources\Discounts\Pages\ListDiscounts;
+use App\Modules\Finance\Filament\Resources\Invoices\Pages\EditInvoice;
 use App\Modules\Finance\Filament\Resources\Invoices\Pages\ListInvoices;
 use App\Modules\Finance\Models\Discount;
 use App\Modules\Finance\Models\FeeAssignment;
@@ -369,6 +371,69 @@ final class FinanceTest extends TestCase
         $this->assertSame(
             $issued->amount_paisa,
             $issued->lines->sum(fn (InvoiceLine $line): int => $line->total_paisa),
+        );
+    }
+
+    public function test_the_discount_table_shows_a_percentage_as_a_percentage(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 1_000_000);
+
+        $accountant = User::factory()->create();
+        $accountant->assignRole('accountant');
+
+        $percent = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Percent,
+            'value_paisa' => 750, // 7.50%
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        $fixed = Discount::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'type' => DiscountType::Fixed,
+            'value_paisa' => 250_000,
+            'status' => DiscountStatus::Pending,
+        ]);
+
+        $this->actingAs($accountant);
+
+        Livewire::test(ListDiscounts::class)
+            ->assertTableColumnFormattedStateSet('value_paisa', '7.5%', $percent)
+            ->assertTableColumnFormattedStateSet('value_paisa', 'Rs 2,500.00', $fixed);
+    }
+
+    public function test_the_invoice_edit_form_cannot_overwrite_the_derived_total(): void
+    {
+        $this->seed(RolesAndPermissionsSeeder::class);
+
+        [$enrollment] = $this->enrollmentWithFee(totalPaisa: 5_000_000);
+
+        app(FinanceService::class)->assignFeeFor($enrollment);
+        $invoice = app(FinanceService::class)->generateInvoice($enrollment);
+
+        $accountant = User::factory()->create(['branch_id' => $invoice->branch_id]);
+        $accountant->assignRole('accountant');
+
+        $this->actingAs($accountant);
+        app(BranchContext::class)->set($invoice->branch_id);
+
+        // A crafted payload can still submit the read-only field; the form must
+        // drop it instead of overwriting the derived total with a rupee figure.
+        Livewire::test(EditInvoice::class, ['record' => $invoice->getRouteKey()])
+            ->fillForm([
+                'issued_at' => $invoice->issued_at?->toDateString(),
+                'due_date' => $invoice->due_date?->toDateString(),
+                'amount_paisa' => '1.00',
+                'status' => InvoiceStatus::Issued->value,
+            ])
+            ->call('save');
+
+        $this->assertSame(
+            5_000_000,
+            $invoice->fresh()->amount_paisa,
+            'The invoice total is derived from the fee assignment and must never be written from the form.',
         );
     }
 

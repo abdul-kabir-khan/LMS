@@ -28,6 +28,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class FinanceService
 {
+    /** Relations reloaded after an invoice write, so callers see committed state. */
+    private const REFRESH_RELATIONS = ['lines', 'feeAssignment', 'branch', 'enrollment.branch'];
+
     public function __construct(
         private readonly SequenceAllocator $sequences,
     ) {}
@@ -290,20 +293,19 @@ final class FinanceService
         // Only a draft may still change. Anything else (issued, paid, void) is a
         // committed record and is returned as it stands.
         if (! $issue || $invoice->status !== InvoiceStatus::Draft) {
-            return $invoice->fresh(['lines', 'feeAssignment', 'branch', 'enrollment.branch']);
+            return $invoice->fresh(self::REFRESH_RELATIONS);
         }
 
-        $issuedAt = $issuedAt ?? now();
-        $dueDate = $dueDate ?? now()->addDays(30);
+        $issuedAt ??= now();
+        $dueDate ??= now()->addDays(30);
 
         return DB::transaction(function () use ($invoice, $issuedAt, $dueDate, $assignment): Invoice {
-            // A draft was priced when it was created; if the fee assignment moved
-            // since then (for example a discount was approved), re-price it and
-            // rebuild its lines so the total still equals the sum of the lines.
-            if ($invoice->amount_paisa !== $assignment->payable_paisa) {
-                $invoice->lines()->delete();
-                $this->addLinesFor($invoice, $assignment);
-            }
+            // A draft was priced when it was created and the fee assignment may
+            // have moved since (for example a discount was approved). Rebuild the
+            // lines from the assignment now, so the issued total is the payable
+            // amount and still equals the sum of the lines.
+            $invoice->lines()->delete();
+            $this->addLinesFor($invoice, $assignment);
 
             $invoice->forceFill([
                 'issued_at' => $issuedAt->toDateString(),
@@ -313,7 +315,7 @@ final class FinanceService
                 'number' => $invoice->number ?? $this->numberForEnrollment($invoice->enrollment),
             ])->save();
 
-            return $invoice->fresh(['lines', 'feeAssignment', 'branch', 'enrollment.branch']);
+            return $invoice->fresh(self::REFRESH_RELATIONS);
         });
     }
 }

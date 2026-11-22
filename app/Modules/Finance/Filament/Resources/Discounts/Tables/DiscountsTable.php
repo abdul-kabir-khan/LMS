@@ -7,7 +7,6 @@ namespace App\Modules\Finance\Filament\Resources\Discounts\Tables;
 use App\Modules\Finance\Actions\ApproveDiscountAction;
 use App\Modules\Finance\Actions\RejectDiscountAction;
 use App\Modules\Finance\Enums\DiscountStatus;
-use App\Modules\Finance\Enums\DiscountType;
 use App\Modules\Finance\Models\Discount;
 use App\Support\Money;
 use Filament\Actions\Action;
@@ -46,8 +45,10 @@ class DiscountsTable
                     ->sortable(),
 
                 TextColumn::make('value_paisa')
-                    ->label(fn (): string => self::valueLabel(null))
-                    ->formatStateUsing(fn (int $state): string => Money::fromPaisa($state)->format())
+                    ->label(__('finance.discount.value'))
+                    ->formatStateUsing(fn (int $state, Discount $record): string => $record->isPercent()
+                        ? __('finance.discount.percent_amount', ['value' => self::formatPercent($state)])
+                        : Money::fromPaisa($state)->format())
                     ->sortable()
                     ->alignEnd(),
 
@@ -92,12 +93,22 @@ class DiscountsTable
             ]);
     }
 
-    private static function valueLabel(?string $type): string
+    /**
+     * Render a percentage held in paisa (1000 == 10.00%) as "10%" or "7.5%".
+     *
+     * A percentage is a ratio, not money, so it is shown as a percent rather
+     * than as a rupee amount.
+     */
+    private static function formatPercent(int $valuePaisa): string
     {
-        return match ($type) {
-            DiscountType::Percent->value => __('finance.discount.percent_value'),
-            default => __('finance.discount.fixed_value'),
-        };
+        $whole = intdiv($valuePaisa, 100);
+        $fraction = $valuePaisa % 100;
+
+        if ($fraction === 0) {
+            return (string) $whole;
+        }
+
+        return $whole.'.'.rtrim(str_pad((string) $fraction, 2, '0', STR_PAD_LEFT), '0');
     }
 
     private static function approveAction(): Action
