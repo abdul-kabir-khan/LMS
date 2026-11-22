@@ -13,10 +13,13 @@ use App\Modules\Finance\Filament\Resources\Invoices\Pages\ListInvoices;
 use App\Modules\Finance\Filament\Resources\Receipts\Pages\ListReceipts;
 use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Models\Receipt;
+use App\Modules\Finance\Notifications\ReceiptIssuedNotification;
 use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Finance\Services\ReceiptDownloadLinks;
+use App\Modules\Finance\Services\ReceiptPdf;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\File;
+use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
@@ -24,6 +27,7 @@ use Carbon\Carbon;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -40,6 +44,7 @@ final class ReceiptTest extends TestCase
 
         config(['institute.documents_disk' => 'local']);
         Storage::fake('local');
+        Notification::fake();
     }
 
     public function test_receipts_are_numbered_sequentially_per_branch_and_year(): void
@@ -193,6 +198,75 @@ final class ReceiptTest extends TestCase
 
         $this->assertTrue(Gate::forUser($accountant)->allows('issueReceipt', $invoice));
         $this->assertFalse(Gate::forUser($owner)->allows('issueReceipt', $invoice));
+    }
+
+    public function test_a_receipt_emails_the_student_with_the_pdf_attached(): void
+    {
+        $branch = $this->branch();
+        $student = Student::factory()->create(['branch_id' => $branch->id, 'status' => 'active', 'email' => 'ali@example.test']);
+
+        $course = Course::factory()->create(['branch_id' => $branch->id, 'fee_total_paisa' => 5_000_000]);
+
+        FeeStructure::factory()->create([
+            'course_id' => $course->id,
+            'version' => 1,
+            'total_paisa' => 5_000_000,
+            'effective_from' => now()->toDateString(),
+        ]);
+
+        $batch = Batch::factory()->create([
+            'branch_id' => $branch->id,
+            'course_id' => $course->id,
+            'code' => 'BATCH-1',
+            'capacity' => 20,
+            'status' => 'planned',
+        ]);
+
+        $enrollment = app(EnrollmentService::class)->enroll($student, $batch);
+
+        $finance = app(FinanceService::class);
+        $finance->assignFeeFor($enrollment);
+        $invoice = $finance->generateInvoice($enrollment);
+
+        $collector = User::factory()->create(['branch_id' => $branch->id]);
+
+        $payment = $finance->recordPayment(
+            $invoice,
+            amountPaisa: 5_000_000,
+            method: PaymentMethod::Cash,
+            collector: $collector,
+            reference: 'CASH-'.$invoice->id,
+        );
+
+        $receipt = app(FinanceService::class)->issueReceiptFor($payment);
+
+        Notification::assertSentTo($student, ReceiptIssuedNotification::class, function (ReceiptIssuedNotification $notification) use ($receipt, $student): bool {
+            $mail = $notification->toMail($student);
+
+            $this->assertStringStartsWith('Receipt #', (string) $mail->subject);
+            $this->assertStringContainsString((string) $receipt->number, (string) $mail->subject);
+
+            $attachment = collect($mail->attachments)->first(function (array $attachment) use ($receipt): bool {
+                return $attachment['as'] === $receipt->number.'.pdf';
+            });
+
+            $this->assertNotNull($attachment, 'A receipt PDF attachment must be present.');
+            $this->assertSame($receipt->number.'.pdf', $attachment['as']);
+            $this->assertStringStartsWith('%PDF', (string) ($attachment['contents'] ?? ''));
+
+            return true;
+        });
+
+        $this->assertInstanceOf(File::class, $receipt->pdfFile);
+        $this->assertStringStartsWith('%PDF', Storage::disk($receipt->pdfFile->disk)->get($receipt->pdfFile->key));
+
+        $delivery = NotificationDelivery::query()
+            ->where('recipient', $student->email)
+            ->where('kind', 'receipt_email')
+            ->first();
+
+        $this->assertNotNull($delivery, 'A delivery record must be created for the receipt email.');
+        $this->assertSame('sent', $delivery->status);
     }
 
     private function branch(string $code = 'RCP'): Branch

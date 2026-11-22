@@ -16,26 +16,21 @@ use App\Modules\Finance\Models\InvoiceLine;
 use App\Modules\Finance\Models\LedgerEntry;
 use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Models\Receipt;
+use App\Modules\Finance\Notifications\ReceiptIssuedNotification;
 use App\Modules\Platform\Models\File;
+use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Platform\Services\SequenceAllocator;
+use App\Modules\Students\Models\Student;
 use App\Support\Money;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
-/**
- * Money operations for an enrollment: fee assignment snapshot, discount approval,
- * idempotent invoice generation, and payments against an invoice.
- *
- * Amounts are stored, not recomputed later (ADR-011). The invoice is derived from
- * the fee assignment, which is derived from the enrollment's locked fee, which is
- * derived from the fee structure version in force at enrollment (ADR-013).
- */
 final class FinanceService
 {
-    /** Relations reloaded after an invoice write, so callers see committed state. */
     private const REFRESH_RELATIONS = ['lines', 'feeAssignment', 'branch', 'enrollment.branch'];
 
     public function __construct(
@@ -43,12 +38,6 @@ final class FinanceService
         private readonly ReceiptPdf $receipts,
     ) {}
 
-    /**
-     * Snapshot the enrollment's agreed fee into a fee assignment.
-     *
-     * Idempotent per enrollment: re-running for an enrollment that already has an
-     * assignment returns the existing one rather than duplicating it.
-     */
     public function assignFeeFor(Enrollment $enrollment): FeeAssignment
     {
         return DB::transaction(function () use ($enrollment): FeeAssignment {
@@ -75,16 +64,6 @@ final class FinanceService
         });
     }
 
-    /**
-     * Approve a pending discount request and write the approved amount into the
-     * fee assignment, so the invoice balance reflects the agreed discount.
-     *
-     * The approved amount is stored on the fee assignment; it is never recomputed
-     * from the discount request later (ADR-011). A request can be approved only
-     * once.
-     *
-     * @param  Discount  $discount  must be pending
-     */
     public function approveDiscount(Discount $discount, Model $approver): FeeAssignment
     {
         if (! $discount->isPending()) {
@@ -110,11 +89,6 @@ final class FinanceService
         });
     }
 
-    /**
-     * Reject a pending discount request.
-     *
-     * @param  Discount  $discount  must be pending
-     */
     public function rejectDiscount(Discount $discount, Model $actor, string $note = ''): void
     {
         if (! $discount->isPending()) {
@@ -130,19 +104,6 @@ final class FinanceService
         });
     }
 
-    /**
-     * Generate an invoice for an enrollment, idempotently per `(enrollment_id, plan_key)`.
-     *
-     * If an issued/paid/void invoice already exists for that enrollment + plan, it is
-     * returned untouched: an issued invoice is a committed record, so a later
-     * discount or fee change never re-prices it behind the student's back. If only
-     * a draft exists, it is completed. Otherwise a new invoice is created with lines
-     * derived from the fee assignment, issued with a sequential number, and the fee
-     * assignment's payable amount is the authoritative total.
-     *
-     * For slice 1 the only supported plan is `full`, which issues one invoice for
-     * the entire payable balance. Installments are a later slice.
-     */
     public function generateInvoice(
         Enrollment $enrollment,
         bool $issue = true,
@@ -181,11 +142,6 @@ final class FinanceService
         });
     }
 
-    /**
-     * Generate an invoice number for an enrollment using its branch code.
-     *
-     * @param  Enrollment  $enrollment  must have its branch loaded or accessible via branch_id
-     */
     private function numberForEnrollment(Enrollment $enrollment): string
     {
         if (! $enrollment->relationLoaded('branch')) {
@@ -200,19 +156,6 @@ final class FinanceService
         return 'INV-'.$branchCode.'-'.str_pad((string) $seq, 5, '0', STR_PAD_LEFT);
     }
 
-    /**
-     * Record an offline payment against an issued invoice and post it to the ledger.
-     *
-     * The balance is checked inside a row lock on the invoice, so two collectors
-     * cannot both take the last outstanding paisa. Paying the balance in full
-     * settles the invoice; anything less leaves it issued with a smaller balance.
-     * An overpayment is refused rather than silently accepted as credit, and the
-     * collector's reference is required (FR-FIN-05, FR-FIN-11).
-     *
-     * A gateway payment has no collector but does have a transaction id; passing
-     * it makes this call idempotent, so a retried callback returns the payment it
-     * already made instead of crediting the money twice (FR-FIN-06).
-     */
     public function recordPayment(
         Invoice $invoice,
         int $amountPaisa,
@@ -226,8 +169,6 @@ final class FinanceService
             throw new \InvalidArgumentException('A payment must be greater than zero.');
         }
 
-        // The column is NOT NULL and every collection must be traceable, so an
-        // empty reference is refused here rather than reaching the database.
         $reference = trim((string) $reference);
 
         if ($reference === '') {
@@ -239,7 +180,6 @@ final class FinanceService
         }
 
         if ($gatewayTxnId !== null) {
-            // @allow-cross-branch: a callback arrives without a branch context.
             $existing = Payment::withoutBranchScope(fn (): ?Payment => Payment::query()
                 ->where('gateway_txn_id', $gatewayTxnId)
                 ->first());
@@ -252,7 +192,6 @@ final class FinanceService
         $paidAt ??= now();
 
         return DB::transaction(function () use ($invoice, $amountPaisa, $method, $collector, $paidAt, $reference, $gatewayTxnId): Payment {
-            // @allow-cross-branch: the invoice is addressed by primary key after its policy check.
             $locked = Invoice::withoutBranchScope(fn (): Invoice => Invoice::query()
                 ->lockForUpdate()
                 ->findOrFail($invoice->getKey()));
@@ -278,7 +217,6 @@ final class FinanceService
                 'recorded_by' => $collector?->getKey(),
             ]);
 
-            // Money in is revenue credited; a refund would later debit this account.
             LedgerEntry::create([
                 'entry_date' => $paidAt->toDateString(),
                 'account' => LedgerAccount::FeeRevenue,
@@ -296,17 +234,8 @@ final class FinanceService
         });
     }
 
-    /**
-     * Issue the numbered receipt for a payment, idempotently.
-     *
-     * The number comes from the platform sequence per branch per year, so it is
-     * unique, sequential and never reused (FR-FIN-07). The PDF is rendered once
-     * and stored as a private file; asking twice returns the receipt that already
-     * exists rather than a second document, because a payment is receipted once.
-     */
     public function issueReceiptFor(Payment $payment, ?CarbonInterface $issuedAt = null): Receipt
     {
-        // @allow-cross-branch: the receipt is addressed by its payment, already authorized by the caller.
         $existing = Receipt::withoutBranchScope(fn (): ?Receipt => Receipt::query()
             ->where('payment_id', $payment->getKey())
             ->first());
@@ -334,14 +263,31 @@ final class FinanceService
 
             $receipt->forceFill(['pdf_file_id' => $file->getKey()])->save();
 
+            $this->deliverReceiptPdfEmailToStudent($receipt);
+
             return $receipt->fresh(['payment', 'pdfFile']);
         });
     }
 
-    /**
-     * Store the rendered document and record its metadata, mirroring every other
-     * private file in the platform: the bytes live on a disk, the row holds the key.
-     */
+    private function deliverReceiptPdfEmailToStudent(Receipt $receipt): void
+    {
+        $student = $receipt->payment?->invoice?->enrollment?->student;
+
+        if (! ($student instanceof Student) || trim((string) ($student->email ?? '')) === '') {
+            return;
+        }
+
+        Notification::send($student, new ReceiptIssuedNotification($receipt));
+
+        $delivery = new NotificationDelivery([
+            'kind' => 'receipt_email',
+            'recipient' => $student->email,
+            'status' => 'sent',
+        ]);
+
+        $delivery->saveQuietly();
+    }
+
     private function storeReceiptPdf(Receipt $receipt, string $pdf): File
     {
         $disk = (string) config('institute.documents_disk', 'local');
@@ -387,20 +333,12 @@ final class FinanceService
         return $assignment;
     }
 
-    /**
-     * Resolve a discount's approved paisa amount.
-     *
-     * A fixed discount is taken as-is. A percentage discount is computed against the
-     * base and rounded half-up to the paisa; the result is stored so it never drifts
-     * (ADR-011).
-     */
     private function resolvedDiscountAmount(Discount $discount, int $basePaisa): int
     {
         if ($discount->isFixed()) {
             return min($discount->amount(), $basePaisa);
         }
 
-        // value_paisa stores the percentage in paisa (e.g. 1000 == 10.00%).
         $percent = $discount->amount() / 100;
 
         return (int) Money::fromPaisa($basePaisa)
@@ -431,10 +369,6 @@ final class FinanceService
                 $remaining -= $lineTotal;
             }
 
-            // If the structure components did not fully consume the payable amount
-            // (for example because a discount reduced it below the structure total),
-            // close the gap with a balance line so the lines always sum to the
-            // invoice total (ADR-013).
             if ($remaining > 0) {
                 InvoiceLine::create([
                     'invoice_id' => $invoice->getKey(),
@@ -464,8 +398,6 @@ final class FinanceService
         ?CarbonInterface $dueDate,
         FeeAssignment $assignment,
     ): Invoice {
-        // Only a draft may still change. Anything else (issued, paid, void) is a
-        // committed record and is returned as it stands.
         if (! $issue || $invoice->status !== InvoiceStatus::Draft) {
             return $invoice->fresh(self::REFRESH_RELATIONS);
         }
@@ -474,10 +406,6 @@ final class FinanceService
         $dueDate ??= now()->addDays(30);
 
         return DB::transaction(function () use ($invoice, $issuedAt, $dueDate, $assignment): Invoice {
-            // A draft was priced when it was created and the fee assignment may
-            // have moved since (for example a discount was approved). Rebuild the
-            // lines from the assignment now, so the issued total is the payable
-            // amount and still equals the sum of the lines.
             $invoice->lines()->delete();
             $this->addLinesFor($invoice, $assignment);
 
