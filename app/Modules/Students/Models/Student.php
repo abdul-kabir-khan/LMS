@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
@@ -40,7 +41,7 @@ use Illuminate\Validation\ValidationException;
 class Student extends Model
 {
     /** @use HasFactory<StudentFactory> */
-    use BelongsToBranch, HasFactory, SoftDeletes;
+    use BelongsToBranch, HasFactory, Notifiable, SoftDeletes;
 
     protected $table = 'students';
 

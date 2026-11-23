@@ -26,6 +26,7 @@ use Carbon\Carbon;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -43,7 +44,6 @@ final class ReceiptTest extends TestCase
 
         config(['institute.documents_disk' => 'local']);
         Storage::fake('local');
-        Notification::fake();
     }
 
     public function test_receipts_are_numbered_sequentially_per_branch_and_year(): void
@@ -201,6 +201,8 @@ final class ReceiptTest extends TestCase
 
     public function test_a_receipt_emails_the_student_with_the_pdf_attached(): void
     {
+        Notification::fake();
+
         $branch = $this->branch();
         $student = Student::factory()->create(['branch_id' => $branch->id, 'status' => 'active', 'email' => 'ali@example.test']);
 
@@ -245,14 +247,14 @@ final class ReceiptTest extends TestCase
             $this->assertStringStartsWith('Receipt #', (string) $mail->subject);
             $this->assertStringContainsString((string) $receipt->number, (string) $mail->subject);
 
-            $attachment = collect($mail->attachments)->first(function (array $attachment) use ($receipt): bool {
-                return ($attachment['options']['as'] ?? null) === $receipt->number.'.pdf';
+            $attachment = collect($mail->rawAttachments)->first(function (array $attachment) use ($receipt): bool {
+                return $attachment['name'] === $receipt->number.'.pdf';
             });
 
             $this->assertNotNull($attachment, 'A receipt PDF attachment must be present.');
-            $this->assertSame($receipt->number.'.pdf', $attachment['options']['as']);
             $this->assertSame('application/pdf', $attachment['options']['mime']);
-            $this->assertStringStartsWith('%PDF', (string) file_get_contents($attachment['file']));
+            $this->assertIsResource($attachment['data'], 'The PDF must be attached from a stream, not a local path.');
+            $this->assertStringStartsWith('%PDF', (string) stream_get_contents($attachment['data']));
 
             return true;
         });
@@ -270,12 +272,32 @@ final class ReceiptTest extends TestCase
         $this->assertNotNull($delivery->sent_at);
     }
 
+    public function test_the_receipt_email_is_delivered_through_the_mail_channel(): void
+    {
+        // Only mail is faked, so the real notification channel runs and fails
+        // if Student stops being Notifiable.
+        Mail::fake();
+
+        $branch = $this->branch();
+        $student = Student::factory()->create([
+            'branch_id' => $branch->id,
+            'status' => 'active',
+            'email' => 'ali@example.test',
+        ]);
+
+        app(FinanceService::class)->issueReceiptFor($this->payment($branch, student: $student));
+
+        $delivery = NotificationDelivery::query()->where('kind', 'receipt_email')->sole();
+
+        $this->assertSame('ali@example.test', $delivery->recipient);
+    }
+
     private function branch(string $code = 'RCP'): Branch
     {
         return Branch::factory()->create(['code' => $code]);
     }
 
-    private function payment(Branch $branch, int $totalPaisa = 5_000_000): Payment
+    private function payment(Branch $branch, int $totalPaisa = 5_000_000, ?Student $student = null): Payment
     {
         $course = Course::factory()->create(['branch_id' => $branch->id, 'fee_total_paisa' => $totalPaisa]);
 
@@ -294,7 +316,7 @@ final class ReceiptTest extends TestCase
             'status' => 'planned',
         ]);
 
-        $student = Student::factory()->create(['branch_id' => $branch->id, 'status' => 'active']);
+        $student ??= Student::factory()->create(['branch_id' => $branch->id, 'status' => 'active']);
         $enrollment = app(EnrollmentService::class)->enroll($student, $batch);
 
         $finance = app(FinanceService::class);

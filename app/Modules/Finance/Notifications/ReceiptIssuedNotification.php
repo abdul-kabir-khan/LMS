@@ -8,6 +8,7 @@ use App\Modules\Finance\Models\Receipt;
 use App\Modules\Platform\Models\File;
 use App\Modules\Students\Models\Student;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Mail\Attachment;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -35,10 +36,12 @@ class ReceiptIssuedNotification extends Notification implements ShouldQueue
         $file = $this->receipt->pdfFile;
 
         if ($file instanceof File) {
-            $mail->attach(Storage::disk($file->disk)->path($file->key), [
-                'as' => $this->receipt->number.'.pdf',
-                'mime' => 'application/pdf',
-            ]);
+            // ADR-009 stores documents on S3-compatible disks, which have no
+            // local path, so the PDF comes from the disk's read stream.
+            $mail->attach(Attachment::fromData(
+                fn () => Storage::disk($file->disk)->readStream($file->key),
+                $this->receipt->number.'.pdf',
+            )->withMime('application/pdf'));
         }
 
         return $mail;

@@ -246,7 +246,7 @@ final class FinanceService
 
         $issuedAt ??= now();
 
-        return DB::transaction(function () use ($payment, $issuedAt): Receipt {
+        $receipt = DB::transaction(function () use ($payment, $issuedAt): Receipt {
             $payment->loadMissing('branch');
 
             $branchCode = $payment->branch->code;
@@ -263,10 +263,13 @@ final class FinanceService
 
             $receipt->forceFill(['pdf_file_id' => $file->getKey()])->save();
 
-            $this->deliverReceiptPdfEmailToStudent($receipt);
-
             return $receipt->fresh(['payment', 'pdfFile']);
         });
+
+        // Mail after commit: a transport failure must not roll the receipt back.
+        $this->deliverReceiptPdfEmailToStudent($receipt);
+
+        return $receipt;
     }
 
     private function deliverReceiptPdfEmailToStudent(Receipt $receipt): void
