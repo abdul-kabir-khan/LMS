@@ -157,6 +157,7 @@ final class HealthTest extends TestCase
 
     public function test_a_recent_scheduler_heartbeat_is_healthy(): void
     {
+        $this->freezeTime();
         $this->heartbeatAged(40);
 
         $this->getJson('/health')
@@ -168,6 +169,7 @@ final class HealthTest extends TestCase
 
     public function test_a_stale_scheduler_heartbeat_degrades_health_without_failing_the_probe(): void
     {
+        $this->freezeTime();
         $this->heartbeatAged(600);
 
         $this->getJson('/health')
