@@ -279,13 +279,12 @@ final class FinanceService
 
         Notification::send($student, new ReceiptIssuedNotification($receipt));
 
-        $delivery = new NotificationDelivery([
+        NotificationDelivery::query()->create([
             'kind' => 'receipt_email',
             'recipient' => $student->email,
             'status' => 'sent',
+            'sent_at' => now(),
         ]);
-
-        $delivery->saveQuietly();
     }
 
     private function storeReceiptPdf(Receipt $receipt, string $pdf): File

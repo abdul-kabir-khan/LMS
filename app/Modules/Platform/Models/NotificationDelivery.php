@@ -13,38 +13,22 @@ use Illuminate\Support\Carbon;
  * @property string $status
  * @property string $recipient
  * @property Carbon|null $sent_at
- * @property string|null $failure_message
  */
 final class NotificationDelivery extends Model
 {
-    protected $table = 'notification_deliveries';
-
+    /** @var list<string> */
     protected $fillable = [
         'kind',
         'recipient',
         'status',
         'sent_at',
-        'failure_message',
-        'file_path',
     ];
 
-    protected $casts = [
-        'sent_at' => 'datetime',
-    ];
-
-    public function markAsSent(): void
+    /** @return array<string, string> */
+    protected function casts(): array
     {
-        $this->forceFill([
-            'status' => 'sent',
-            'sent_at' => now(),
-        ])->saveQuietly();
-    }
-
-    public function markAsFailed(string $message): void
-    {
-        $this->forceFill([
-            'status' => 'failed',
-            'failure_message' => $message,
-        ])->saveQuietly();
+        return [
+            'sent_at' => 'datetime',
+        ];
     }
 }

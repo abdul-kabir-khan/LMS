@@ -16,8 +16,6 @@ return new class extends Migration
             $table->string('recipient');
             $table->string('status', 20)->default('pending')->index();
             $table->timestamp('sent_at')->nullable();
-            $table->text('failure_message')->nullable();
-            $table->string('file_path')->nullable();
             $table->timestamps();
         });
     }

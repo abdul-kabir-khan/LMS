@@ -267,6 +267,7 @@ final class ReceiptTest extends TestCase
 
         $this->assertNotNull($delivery, 'A delivery record must be created for the receipt email.');
         $this->assertSame('sent', $delivery->status);
+        $this->assertNotNull($delivery->sent_at);
     }
 
     private function branch(string $code = 'RCP'): Branch
