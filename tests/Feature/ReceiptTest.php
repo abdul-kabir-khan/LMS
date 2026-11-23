@@ -16,7 +16,6 @@ use App\Modules\Finance\Models\Receipt;
 use App\Modules\Finance\Notifications\ReceiptIssuedNotification;
 use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Finance\Services\ReceiptDownloadLinks;
-use App\Modules\Finance\Services\ReceiptPdf;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Models\NotificationDelivery;
@@ -247,12 +246,13 @@ final class ReceiptTest extends TestCase
             $this->assertStringContainsString((string) $receipt->number, (string) $mail->subject);
 
             $attachment = collect($mail->attachments)->first(function (array $attachment) use ($receipt): bool {
-                return $attachment['as'] === $receipt->number.'.pdf';
+                return ($attachment['options']['as'] ?? null) === $receipt->number.'.pdf';
             });
 
             $this->assertNotNull($attachment, 'A receipt PDF attachment must be present.');
-            $this->assertSame($receipt->number.'.pdf', $attachment['as']);
-            $this->assertStringStartsWith('%PDF', (string) ($attachment['contents'] ?? ''));
+            $this->assertSame($receipt->number.'.pdf', $attachment['options']['as']);
+            $this->assertSame('application/pdf', $attachment['options']['mime']);
+            $this->assertStringStartsWith('%PDF', (string) file_get_contents($attachment['file']));
 
             return true;
         });
