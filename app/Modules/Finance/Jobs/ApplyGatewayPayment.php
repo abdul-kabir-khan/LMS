@@ -21,6 +21,9 @@ use InvalidArgumentException;
  * Idempotent by construction: an event that is no longer `received` is skipped,
  * and the transaction id is the payment's own idempotency key, so a retried job
  * after a partial failure still credits the money once (ADR-013, FR-FIN-06).
+ *
+ * Online money is receipted exactly like cash: the receipt (and its email) is
+ * issued before the event is marked processed, so a retry finishes the work.
  */
 class ApplyGatewayPayment implements ShouldQueue
 {
@@ -61,7 +64,7 @@ class ApplyGatewayPayment implements ShouldQueue
         }
 
         try {
-            $finance->recordPayment(
+            $payment = $finance->recordPayment(
                 invoice: $invoice,
                 amountPaisa: $callback->amountPaisa,
                 method: PaymentMethod::Gateway,
@@ -74,6 +77,10 @@ class ApplyGatewayPayment implements ShouldQueue
 
             return;
         }
+
+        // Same receipt the cash path issues. `recordPayment()` is idempotent, so
+        // a retry reaches this with the receipt already in place.
+        $finance->issueReceiptFor($payment);
 
         $event->update(['status' => WebhookEventStatus::Processed]);
     }

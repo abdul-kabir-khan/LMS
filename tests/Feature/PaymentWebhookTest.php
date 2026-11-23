@@ -18,13 +18,16 @@ use App\Modules\Finance\Jobs\ApplyGatewayPayment;
 use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Models\LedgerEntry;
 use App\Modules\Finance\Models\Payment;
+use App\Modules\Finance\Models\Receipt;
 use App\Modules\Finance\Models\WebhookEvent;
 use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -47,7 +50,10 @@ final class PaymentWebhookTest extends TestCase
         config([
             'finance.gateway.driver' => 'fake',
             'finance.gateway.fake.secret' => self::SECRET,
+            'institute.documents_disk' => 'local',
         ]);
+
+        Storage::fake('local');
     }
 
     public function test_a_signed_callback_is_stored_once_and_queues_one_command(): void
@@ -96,6 +102,29 @@ final class PaymentWebhookTest extends TestCase
         $this->assertSame(5_000_000, $entry->credit_paisa);
         $this->assertSame(WebhookEventStatus::Processed, $event->fresh()->status);
         $this->assertSame(InvoiceStatus::Paid, $invoice->fresh()->status);
+    }
+
+    public function test_a_settled_callback_issues_the_receipt_and_emails_it(): void
+    {
+        Queue::fake();
+
+        $invoice = $this->invoice(studentEmail: 'ali@example.test');
+
+        $this->postSigned($this->payload($invoice))->assertStatus(202);
+
+        $this->runQueuedCommand();
+
+        $payment = Payment::query()->sole();
+        $receipt = Receipt::query()->sole();
+
+        $this->assertSame($payment->id, $receipt->payment_id);
+        $this->assertSame('RCPT-WHK-'.now()->year.'-00001', $receipt->number);
+        $this->assertNotNull($receipt->pdfFile, 'A gateway receipt must have its PDF stored.');
+
+        $delivery = NotificationDelivery::query()->where('kind', 'receipt_email')->sole();
+
+        $this->assertSame('ali@example.test', $delivery->recipient);
+        $this->assertSame(WebhookEventStatus::Processed, WebhookEvent::query()->sole()->status);
     }
 
     public function test_an_unsigned_callback_is_refused_and_stored_as_invalid(): void
@@ -206,7 +235,7 @@ final class PaymentWebhookTest extends TestCase
         );
     }
 
-    private function invoice(int $totalPaisa = 5_000_000): Invoice
+    private function invoice(int $totalPaisa = 5_000_000, ?string $studentEmail = null): Invoice
     {
         $branch = Branch::factory()->create(['code' => 'WHK']);
         $course = Course::factory()->create(['branch_id' => $branch->id, 'fee_total_paisa' => $totalPaisa]);
@@ -226,7 +255,11 @@ final class PaymentWebhookTest extends TestCase
             'status' => 'planned',
         ]);
 
-        $student = Student::factory()->create(['branch_id' => $branch->id, 'status' => 'active']);
+        $student = Student::factory()->create([
+            'branch_id' => $branch->id,
+            'status' => 'active',
+            'email' => $studentEmail,
+        ]);
 
         $enrollment = app(EnrollmentService::class)->enroll($student, $batch);
 
