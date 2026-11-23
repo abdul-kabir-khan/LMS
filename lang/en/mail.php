@@ -23,4 +23,10 @@ return [
     'accept_decline_subject' => 'Reply to your admission offer',
     'accept_decline_body' => 'Your offer for :course in :batch is pending. Please accept or decline it through the applicant portal.',
     'accept_decline_action' => 'Go to your application',
+    'receipt' => [
+        'subject' => 'Receipt #:number',
+        'greeting' => 'Dear :name,',
+        'body' => 'Your payment has been received. Please find your receipt attached.',
+        'number' => 'Receipt number: :number',
+    ],
 ];

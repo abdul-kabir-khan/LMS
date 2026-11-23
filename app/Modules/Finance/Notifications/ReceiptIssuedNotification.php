@@ -27,10 +27,10 @@ class ReceiptIssuedNotification extends Notification implements ShouldQueue
     public function toMail(Student $notifiable): MailMessage
     {
         $mail = (new MailMessage)
-            ->subject('Receipt #'.$this->receipt->number)
-            ->greeting('Dear '.$notifiable->fullName())
-            ->line('Your payment has been received. Please find your receipt attached.')
-            ->line('Receipt number: '.$this->receipt->number);
+            ->subject(__('mail.receipt.subject', ['number' => $this->receipt->number]))
+            ->greeting(__('mail.receipt.greeting', ['name' => $notifiable->fullName()]))
+            ->line(__('mail.receipt.body'))
+            ->line(__('mail.receipt.number', ['number' => $this->receipt->number]));
 
         $file = $this->receipt->pdfFile;
 
