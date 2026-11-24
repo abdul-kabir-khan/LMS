@@ -244,7 +244,7 @@ final class FinanceService
         $receipt = $existing ?? $this->createReceipt($payment, $issuedAt);
 
         // Outside the transaction, so a transport failure cannot roll back the
-        // receipt; `emailed_at` keeps a repeat call from emailing twice.
+        // receipt that has just been issued.
         $this->deliverReceiptPdfEmailToStudent($receipt);
 
         return $receipt;
@@ -285,6 +285,7 @@ final class FinanceService
 
         // One statement flips `emailed_at`, so a second call arriving at the same
         // moment finds it set and leaves the sending to this one.
+        // @allow-cross-branch: the receipt is identified by its own key.
         $claimed = Receipt::withoutBranchScope(fn (): int => Receipt::query()
             ->whereKey($receipt->getKey())
             ->whereNull('emailed_at')
@@ -298,6 +299,7 @@ final class FinanceService
             Notification::send($student, new ReceiptIssuedNotification($receipt));
         } catch (Throwable $exception) {
             // Nothing was delivered, so the marker must not keep the retry away.
+            // @allow-cross-branch: the receipt is identified by its own key.
             Receipt::withoutBranchScope(fn (): int => Receipt::query()
                 ->whereKey($receipt->getKey())
                 ->update(['emailed_at' => null]));

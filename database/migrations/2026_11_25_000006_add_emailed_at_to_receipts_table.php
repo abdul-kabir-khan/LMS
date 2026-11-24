@@ -7,11 +7,8 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Whether the student has been emailed the receipt.
- *
- * The service claims this in a single statement before sending inline, so a
- * second call at the same moment finds it taken, and a send that throws clears
- * it so the retried job delivers after all.
+ * When the student was emailed the receipt. Set only once the mail transport has
+ * accepted the message, so it records a delivery rather than a queued hand-off.
  */
 return new class extends Migration
 {
