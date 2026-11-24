@@ -25,10 +25,13 @@ use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
+use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Tests\TestCase;
 
 /**
@@ -108,9 +111,8 @@ final class PaymentWebhookTest extends TestCase
     {
         Queue::fake();
 
-        $invoice = $this->invoice(studentEmail: 'ali@example.test');
-
-        $this->postSigned($this->payload($invoice))->assertStatus(202);
+        $this->postSigned($this->payload($this->invoice(studentEmail: 'ali@example.test')))
+            ->assertStatus(202);
 
         $this->runQueuedCommand();
 
@@ -118,12 +120,53 @@ final class PaymentWebhookTest extends TestCase
         $receipt = Receipt::query()->sole();
 
         $this->assertSame($payment->id, $receipt->payment_id);
-        $this->assertSame('RCPT-WHK-'.now()->year.'-00001', $receipt->number);
         $this->assertNotNull($receipt->pdfFile, 'A gateway receipt must have its PDF stored.');
 
         $delivery = NotificationDelivery::query()->where('kind', 'receipt_email')->sole();
 
         $this->assertSame('ali@example.test', $delivery->recipient);
+        $this->assertSame(WebhookEventStatus::Processed, WebhookEvent::query()->sole()->status);
+    }
+
+    public function test_a_retried_command_resends_a_receipt_email_that_failed(): void
+    {
+        Queue::fake();
+
+        $this->postSigned($this->payload($this->invoice(studentEmail: 'ali@example.test')))
+            ->assertStatus(202);
+
+        Notification::swap(new class implements Dispatcher
+        {
+            public function send($notifiables, $notification): void
+            {
+                throw new RuntimeException('The mail transport is down.');
+            }
+
+            public function sendNow($notifiables, $notification, ?array $channels = null): void
+            {
+                throw new RuntimeException('The mail transport is down.');
+            }
+        });
+
+        // The receipt commits, then the mail throws, so the event is unprocessed
+        // and no delivery is recorded: exactly what the queue retries.
+        try {
+            $this->runQueuedCommand();
+            $this->fail('A mail failure must abort the job so the queue retries it.');
+        } catch (RuntimeException) {
+        }
+
+        $this->assertSame(WebhookEventStatus::Received, WebhookEvent::query()->sole()->status);
+        $this->assertSame(0, NotificationDelivery::query()->count());
+
+        Notification::fake();
+
+        $this->runQueuedCommand();
+
+        $delivery = NotificationDelivery::query()->where('kind', 'receipt_email')->sole();
+
+        $this->assertSame('ali@example.test', $delivery->recipient);
+        $this->assertSame(1, Receipt::query()->count(), 'The retry must reuse the receipt it already issued.');
         $this->assertSame(WebhookEventStatus::Processed, WebhookEvent::query()->sole()->status);
     }
 

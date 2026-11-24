@@ -240,13 +240,21 @@ final class FinanceService
             ->where('payment_id', $payment->getKey())
             ->first());
 
-        if ($existing !== null) {
-            return $existing;
-        }
+        $receipt = $existing ?? $this->createReceipt($payment, $issuedAt);
 
+        // Outside the transaction and repeated on every call: a transport
+        // failure cannot roll the receipt back, and a retried job that finds
+        // the receipt still delivers the email it never got to send.
+        $this->deliverReceiptPdfEmailToStudent($receipt);
+
+        return $receipt;
+    }
+
+    private function createReceipt(Payment $payment, ?CarbonInterface $issuedAt): Receipt
+    {
         $issuedAt ??= now();
 
-        $receipt = DB::transaction(function () use ($payment, $issuedAt): Receipt {
+        return DB::transaction(function () use ($payment, $issuedAt): Receipt {
             $payment->loadMissing('branch');
 
             $branchCode = $payment->branch->code;
@@ -265,11 +273,6 @@ final class FinanceService
 
             return $receipt->fresh(['payment', 'pdfFile']);
         });
-
-        // Mail after commit: a transport failure must not roll the receipt back.
-        $this->deliverReceiptPdfEmailToStudent($receipt);
-
-        return $receipt;
     }
 
     private function deliverReceiptPdfEmailToStudent(Receipt $receipt): void
