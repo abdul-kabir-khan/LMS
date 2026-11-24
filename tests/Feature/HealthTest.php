@@ -109,6 +109,7 @@ final class HealthTest extends TestCase
 
     public function test_a_job_waiting_under_the_limit_is_still_healthy(): void
     {
+        $this->freezeTime();
         $this->useRedisDrivers();
         $this->fakeRedis(ping: 'PONG', queuePayload: $this->payloadAged(30));
 
@@ -122,6 +123,7 @@ final class HealthTest extends TestCase
 
     public function test_a_job_waiting_over_a_minute_degrades_health(): void
     {
+        $this->freezeTime();
         $this->useRedisDrivers();
         $this->fakeRedis(ping: 'PONG', queuePayload: $this->payloadAged(90));
 
@@ -193,6 +195,8 @@ final class HealthTest extends TestCase
 
     public function test_the_scheduler_writes_a_heartbeat_when_it_ticks(): void
     {
+        $this->freezeTime();
+
         $this->assertNull(SchedulerHeartbeat::lastRunAt());
 
         $this->artisan('schedule:run')->assertSuccessful();
