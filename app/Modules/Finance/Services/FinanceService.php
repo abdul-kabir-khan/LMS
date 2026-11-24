@@ -242,9 +242,8 @@ final class FinanceService
 
         $receipt = $existing ?? $this->createReceipt($payment, $issuedAt);
 
-        // Outside the transaction and repeated on every call: a transport
-        // failure cannot roll the receipt back, and a retried job that finds
-        // the receipt still delivers the email it never got to send.
+        // Outside the transaction, so a transport failure cannot roll back the
+        // receipt; `emailed_at` keeps a repeat call from emailing twice.
         $this->deliverReceiptPdfEmailToStudent($receipt);
 
         return $receipt;
@@ -277,6 +276,10 @@ final class FinanceService
 
     private function deliverReceiptPdfEmailToStudent(Receipt $receipt): void
     {
+        if ($receipt->emailed_at !== null) {
+            return;
+        }
+
         $student = $receipt->payment?->invoice?->enrollment?->student;
 
         if (! ($student instanceof Student) || trim((string) ($student->email ?? '')) === '') {
@@ -291,6 +294,8 @@ final class FinanceService
             'status' => 'sent',
             'sent_at' => now(),
         ]);
+
+        $receipt->forceFill(['emailed_at' => now()])->save();
     }
 
     private function storeReceiptPdf(Receipt $receipt, string $pdf): File

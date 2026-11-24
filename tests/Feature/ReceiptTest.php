@@ -61,7 +61,16 @@ final class ReceiptTest extends TestCase
 
     public function test_issuing_the_same_receipt_twice_returns_the_first_one(): void
     {
-        $payment = $this->payment($this->branch());
+        Notification::fake();
+
+        $branch = $this->branch();
+        $student = Student::factory()->create([
+            'branch_id' => $branch->id,
+            'status' => 'active',
+            'email' => 'ali@example.test',
+        ]);
+
+        $payment = $this->payment($branch, student: $student);
 
         $receipt = app(FinanceService::class)->issueReceiptFor($payment);
         $again = app(FinanceService::class)->issueReceiptFor($payment);
@@ -69,6 +78,7 @@ final class ReceiptTest extends TestCase
         $this->assertSame($receipt->id, $again->id);
         $this->assertSame(1, Receipt::query()->count(), 'A payment is receipted once.');
         $this->assertSame(1, File::query()->count(), 'A second call must not store a second PDF.');
+        Notification::assertSentTimes(ReceiptIssuedNotification::class, 1);
     }
 
     public function test_a_receipt_stores_a_private_pdf(): void

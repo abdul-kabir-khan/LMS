@@ -121,7 +121,7 @@ Attendance percentages are **computed** from `attendance_records` against sessio
 | `installments` | id, invoice_id, sequence, due_date, amount_paisa, paid_paisa, status |
 | `payments` | id, invoice_id, method (cash/bank/gateway), amount_paisa, paid_at, reference, gateway_txn_id (unique when present), recorded_by, receipt_file_id, status |
 | `refunds` | id, payment_id, amount_paisa, reason, requested_by, approved_by, processed_at, status |
-| `receipts` | id, number (unique), payment_id, issued_at, pdf_file_id |
+| `receipts` | id, number (unique), payment_id, issued_at, pdf_file_id, emailed_at |
 | `ledger_entries` | id, entry_date, account (fee_revenue/refund/gateway_fee), debit_paisa, credit_paisa, reference_type, reference_id, created_at — **append-only, never updated** |
 
 Money rules:

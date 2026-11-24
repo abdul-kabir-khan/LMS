@@ -116,10 +116,9 @@ final class PaymentWebhookTest extends TestCase
 
         $this->runQueuedCommand();
 
-        $payment = Payment::query()->sole();
         $receipt = Receipt::query()->sole();
 
-        $this->assertSame($payment->id, $receipt->payment_id);
+        $this->assertSame(Payment::query()->sole()->id, $receipt->payment_id);
         $this->assertNotNull($receipt->pdfFile, 'A gateway receipt must have its PDF stored.');
 
         $delivery = NotificationDelivery::query()->where('kind', 'receipt_email')->sole();
@@ -148,8 +147,6 @@ final class PaymentWebhookTest extends TestCase
             }
         });
 
-        // The receipt commits, then the mail throws, so the event is unprocessed
-        // and no delivery is recorded: exactly what the queue retries.
         try {
             $this->runQueuedCommand();
             $this->fail('A mail failure must abort the job so the queue retries it.');
@@ -157,7 +154,7 @@ final class PaymentWebhookTest extends TestCase
         }
 
         $this->assertSame(WebhookEventStatus::Received, WebhookEvent::query()->sole()->status);
-        $this->assertSame(0, NotificationDelivery::query()->count());
+        $this->assertNull(Receipt::query()->sole()->emailed_at, 'A failed send must leave the receipt unemailed.');
 
         Notification::fake();
 

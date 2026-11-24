@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * The number is allocated once and never reused, and one payment has at most one
  * receipt, so issuing the same receipt twice returns what already exists rather
- * than producing a second document.
+ * than producing a second document or a second email.
  */
 class Receipt extends Model
 {
@@ -29,6 +29,7 @@ class Receipt extends Model
         'branch_id',
         'pdf_file_id',
         'issued_at',
+        'emailed_at',
     ];
 
     /** @return array<string, string> */
@@ -36,6 +37,7 @@ class Receipt extends Model
     {
         return [
             'issued_at' => 'date',
+            'emailed_at' => 'datetime',
         ];
     }
 
