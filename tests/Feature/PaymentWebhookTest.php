@@ -27,6 +27,7 @@ use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -110,6 +111,7 @@ final class PaymentWebhookTest extends TestCase
     public function test_a_settled_callback_issues_the_receipt_and_emails_it(): void
     {
         Queue::fake();
+        Mail::fake();
 
         $this->postSigned($this->payload($this->invoice(studentEmail: 'ali@example.test')))
             ->assertStatus(202);

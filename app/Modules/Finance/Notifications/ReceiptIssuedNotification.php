@@ -7,13 +7,16 @@ namespace App\Modules\Finance\Notifications;
 use App\Modules\Finance\Models\Receipt;
 use App\Modules\Platform\Models\File;
 use App\Modules\Students\Models\Student;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Attachment;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Storage;
 
-class ReceiptIssuedNotification extends Notification implements ShouldQueue
+/**
+ * Sent inline rather than queued: the receipt's `emailed_at` records a delivery,
+ * so the call must not return before the mail transport has taken the message.
+ */
+class ReceiptIssuedNotification extends Notification
 {
     public function __construct(
         public readonly Receipt $receipt,

@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 final class FinanceService
 {
@@ -276,17 +277,33 @@ final class FinanceService
 
     private function deliverReceiptPdfEmailToStudent(Receipt $receipt): void
     {
-        if ($receipt->emailed_at !== null) {
-            return;
-        }
-
         $student = $receipt->payment?->invoice?->enrollment?->student;
 
         if (! ($student instanceof Student) || trim((string) ($student->email ?? '')) === '') {
             return;
         }
 
-        Notification::send($student, new ReceiptIssuedNotification($receipt));
+        // One statement flips `emailed_at`, so a second call arriving at the same
+        // moment finds it set and leaves the sending to this one.
+        $claimed = Receipt::withoutBranchScope(fn (): int => Receipt::query()
+            ->whereKey($receipt->getKey())
+            ->whereNull('emailed_at')
+            ->update(['emailed_at' => now()]));
+
+        if ($claimed === 0) {
+            return;
+        }
+
+        try {
+            Notification::send($student, new ReceiptIssuedNotification($receipt));
+        } catch (Throwable $exception) {
+            // Nothing was delivered, so the marker must not keep the retry away.
+            Receipt::withoutBranchScope(fn (): int => Receipt::query()
+                ->whereKey($receipt->getKey())
+                ->update(['emailed_at' => null]));
+
+            throw $exception;
+        }
 
         NotificationDelivery::query()->create([
             'kind' => 'receipt_email',
@@ -294,8 +311,6 @@ final class FinanceService
             'status' => 'sent',
             'sent_at' => now(),
         ]);
-
-        $receipt->forceFill(['emailed_at' => now()])->save();
     }
 
     private function storeReceiptPdf(Receipt $receipt, string $pdf): File

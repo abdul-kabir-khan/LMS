@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Whether the student has been emailed the receipt.
  *
- * Delivery runs outside the receipt transaction, so a send that fails leaves
- * this null and the retried job sends again. Once set, a repeat call issues
- * nothing new and emails nothing new.
+ * The service claims this in a single statement before sending inline, so a
+ * second call at the same moment finds it taken, and a send that throws clears
+ * it so the retried job delivers after all.
  */
 return new class extends Migration
 {
