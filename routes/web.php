@@ -14,6 +14,7 @@ use App\Modules\Admissions\Http\Controllers\SendEmailVerificationController;
 use App\Modules\Admissions\Http\Controllers\VerifyEmailController;
 use App\Modules\Finance\Http\Controllers\ReceiptDownloadController;
 use App\Modules\Platform\Http\Controllers\HealthController;
+use App\Modules\Platform\Http\Controllers\IntegrationIssuesController;
 use App\Modules\Students\Http\Controllers\StudentDocumentDownloadController;
 use Illuminate\Support\Facades\Route;
 
@@ -88,6 +89,20 @@ Route::middleware('auth')->group(function (): void {
 
 // Deployment/readiness probe (docs/ARCHITECTURE.md §11).
 Route::get('/health', HealthController::class)->name('health');
+// Integration Issues (ROADMAP Phase 5, ADR-008): a `dead` outbox row needs a
+// human. `learning.sync.retry` owns the Moodle sync, so it gates both reading
+// the queue and acting on it.
+Route::middleware(['auth', 'can:learning.sync.retry'])->group(function (): void )
+{
+    Route::get('/integration-issues', [IntegrationIssuesController::class, 'index'])->name('integration-issues.index');
+
+    // Bulk actions first: a burst of failures should be one click, not fifty.
+    Route::post('/integration-issues/bulk/retry', [IntegrationIssuesController::class, 'bulkRetry'])->name('integration-issues.bulk-retry');
+    Route::post('/integration-issues/bulk/dismiss', [IntegrationIssuesController::class, 'bulkDismiss'])->name('integration-issues.bulk-dismiss');
+
+    Route::post('/integration-issues/{job}/retry', [IntegrationIssuesController::class, 'retry'])->name('integration-issues.retry');
+    Route::post('/integration-issues/{job}/dismiss', [IntegrationIssuesController::class, 'dismiss'])->name('integration-issues.dismiss');
+};
 
 // Student documents are private: the signed, expiring URL *is* the authorisation
 // (DATA_MODEL.md §7 — documents are retained with the student record).

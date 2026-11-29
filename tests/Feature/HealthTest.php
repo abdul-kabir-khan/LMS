@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\SchedulerHeartbeat;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -12,6 +14,9 @@ use Throwable;
 
 final class HealthTest extends TestCase
 {
+    // The outbox check reads the table, so the probe now needs a schema.
+    use RefreshDatabase;
+
     public function test_it_reports_every_dependency(): void
     {
         $this->getJson('/health')
@@ -27,11 +32,79 @@ final class HealthTest extends TestCase
                     'storage' => ['ok', 'critical', 'detail', 'ms'],
                     'queue' => ['ok', 'critical', 'detail', 'ms'],
                     'scheduler' => ['ok', 'critical', 'detail', 'ms'],
+                    'outbox' => ['ok', 'critical', 'detail', 'ms'],
                     'moodle' => ['ok', 'critical', 'detail', 'ms'],
                 ],
             ])
             ->assertJsonPath('checks.database.ok', true)
-            ->assertJsonPath('checks.storage.ok', true);
+            ->assertJsonPath('checks.storage.ok', true)
+            ->assertJsonPath('checks.outbox.ok', true);
+    }
+
+    public function test_an_empty_outbox_is_healthy(): void
+    {
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('checks.outbox.ok', true)
+            ->assertJsonPath('checks.outbox.critical', false);
+    }
+
+    public function test_a_dead_row_degrades_health(): void
+    {
+        // A dead row is work that stopped and needs a person; the screen
+        // existing is not the same as anyone watching it.
+        $this->outboxRow(['state' => 'dead', 'retry_count' => Outbox::MAX_ATTEMPTS, 'dead_at' => now()]);
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'degraded')
+            ->assertJsonPath('checks.outbox.ok', false);
+
+        $this->assertStringContainsString('1 dead', (string) $this->getJson('/health')->json('checks.outbox.detail'));
+    }
+
+    public function test_an_old_ready_row_degrades_health(): void
+    {
+        $this->freezeTime();
+
+        $row = $this->outboxRow();
+        $row->forceFill(['created_at' => now()->subMinutes(10)])->save();
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'degraded')
+            ->assertJsonPath('checks.outbox.ok', false)
+            ->assertJsonPath('checks.outbox.detail', 'oldest ready row waiting 600s (limit 300s), 0 dead (limit 0)');
+    }
+
+    public function test_a_row_waiting_out_its_backoff_is_not_a_stall(): void
+    {
+        $this->freezeTime();
+
+        $row = $this->outboxRow(['state' => 'retrying', 'retry_count' => 1]);
+        $row->forceFill([
+            'created_at' => now()->subHour(),
+            'next_attempt_at' => now()->addMinutes(5),
+        ])->save();
+
+        $this->getJson('/health')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('checks.outbox.ok', true);
+    }
+
+    /** @param array<string, mixed> $attributes */
+    private function outboxRow(array $attributes = []): Outbox
+    {
+        return Outbox::create(array_merge([
+            'entity_type' => 'course_mapping',
+            'entity_id' => 1,
+            'action' => 'sync_push',
+            'state' => 'pending',
+            'retry_count' => 0,
+            'idempotency_key' => 'health:'.uniqid('', true),
+        ], $attributes));
     }
 
     public function test_it_is_not_cacheable(): void

@@ -21,6 +21,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 /**
@@ -52,6 +53,10 @@ final class BatchCapacityConcurrencyTest extends TestCase
         if (DB::connection()->getDriverName() !== 'pgsql') {
             $this->markTestSkipped('Row-level locks are only observable against Postgres.');
         }
+
+        // The offer action notifies the applicant; without this the test dials a
+        // real SMTP host, which makes it depend on a mail catcher being up.
+        Notification::fake();
 
         $this->seed(RolesAndPermissionsSeeder::class);
         app(BranchContext::class)->clear();

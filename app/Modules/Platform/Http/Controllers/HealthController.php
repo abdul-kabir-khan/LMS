@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Modules\Platform\Http\Controllers;
 
+use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\SchedulerHeartbeat;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -33,6 +35,24 @@ final class HealthController
      */
     private const QUEUE_WAIT_LIMIT_SECONDS = 60;
 
+    /**
+     * How long the oldest ready outbox row may sit unclaimed.
+     *
+     * The drain runs every minute, so a claimable row a few minutes old means no
+     * run is reaching it — the exact silent non-draining ADR-008 was written to
+     * prevent. A row waiting out its own retry delay is not ready and does not
+     * count.
+     */
+    private const OUTBOX_WAIT_LIMIT_SECONDS = 300;
+
+    /**
+     * Dead rows allowed before health degrades.
+     *
+     * Zero: a dead row is work that stopped and needs a person, and the screen
+     * existing is not the same as someone watching it.
+     */
+    private const OUTBOX_DEAD_LIMIT = 0;
+
     public function __invoke(): JsonResponse
     {
         $startedAt = microtime(true);
@@ -43,6 +63,7 @@ final class HealthController
             'storage' => $this->checkStorage(),
             'queue' => $this->checkQueue(),
             'scheduler' => $this->checkScheduler(),
+            'outbox' => $this->checkOutbox(),
             'moodle' => $this->checkMoodle(),
         ];
 
@@ -205,6 +226,48 @@ final class HealthController
             $age <= SchedulerHeartbeat::STALE_AFTER_SECONDS,
             false,
             'last run '.$age.'s ago (limit '.SchedulerHeartbeat::STALE_AFTER_SECONDS.'s)',
+            $startedAt,
+        );
+    }
+
+    /**
+     * Is the outbox actually draining, and has anything stopped for good?
+     *
+     * The queue check proves a worker exists; it says nothing about whether the
+     * drain reaches the rows. Two numbers answer that: the age of the oldest row
+     * that is ready now, and the count of rows that are past retrying.
+     *
+     * @return array{ok: bool, critical: bool, detail: string, ms: float}
+     */
+    private function checkOutbox(): array
+    {
+        $startedAt = microtime(true);
+
+        try {
+            $oldest = Outbox::query()
+                ->whereIn('state', Outbox::CLAIMABLE_STATES)
+                ->where(function ($query): void {
+                    $query->whereNull('next_attempt_at')
+                        ->orWhere('next_attempt_at', '<=', now());
+                })
+                ->min('created_at');
+
+            $dead = Outbox::query()->where('state', 'dead')->count();
+        } catch (Throwable $e) {
+            return $this->failed('outbox', false, $e, $startedAt);
+        }
+
+        $waited = $oldest === null
+            ? 0
+            : max(0, now()->getTimestamp() - Carbon::parse((string) $oldest)->getTimestamp());
+
+        $ok = $waited <= self::OUTBOX_WAIT_LIMIT_SECONDS && $dead <= self::OUTBOX_DEAD_LIMIT;
+
+        return $this->result(
+            $ok,
+            false,
+            'oldest ready row waiting '.$waited.'s (limit '.self::OUTBOX_WAIT_LIMIT_SECONDS.'s), '
+                .$dead.' dead (limit '.self::OUTBOX_DEAD_LIMIT.')',
             $startedAt,
         );
     }

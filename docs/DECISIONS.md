@@ -170,7 +170,7 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 
 **Context:** Enrollment in the IMS must create a Moodle enrollment. Moodle may be down, slow, or reject the call. Doing this synchronously inside the HTTP request creates a system where a Moodle outage blocks admissions.
 
-**Decision:** Domain actions write an **outbox record inside the same database transaction**. A queued worker drains the outbox, calls Moodle, and records the outcome. Every sync job carries an idempotency key and moves through an explicit state machine (`pending → processing → succeeded | failed → retrying → dead`).
+**Decision:** Domain actions write an **outbox record inside the same database transaction**. A queued worker drains the outbox, calls Moodle, and records the outcome. Every sync job carries an idempotency key — required, and unique in the database — and moves through an explicit state machine (`pending → processing → succeeded`, or `processing → retrying → dead`, and `dead → pending | dismissed` by staff).
 
 **Alternatives:** Synchronous in-request calls (rejected: availability coupling), event bus/broker (rejected: new infrastructure for no added need at this scale).
 
@@ -180,6 +180,12 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 - Sync is eventually consistent; the UI must show per-student LMS state as a status, never assume success.
 - Workers must be run as supervised processes; queue backlog is an operational metric with an alert.
 - Every integration write path needs an idempotency key stored on the IMS side.
+- **Retries follow a real ladder.** A failed attempt is not ready again until its row's `next_attempt_at`, which is set from 1 m, 5 m, 15 m, 1 h, 6 h, 24 h — seven attempts, so a day-long outage is a delay rather than a permanent failure. A run attempts each row at most once, and the attempt list lives only in memory, so the job is `$tries = 1` and unique: the queue must not replay a run seconds later.
+- **Delivery is at-least-once, deliberately.** A call that outlives the 15-minute claim lease is reclaimed and re-run, so a handler may see the same row twice. Handlers must therefore be idempotent at the Moodle side (`enrol_manual_enrol_users` updates rather than duplicates; `enrol_manual_unenrol_users` is a no-op on a missing enrolment), and `tests/Feature/OutboxReplayContractTest` pins that the reclaimed row is delivered again.
+- **A failure explains itself.** `last_error` is written by whichever code records the failure and is shown on the Integration Issues screen, alongside pagination, filters by entity type and age, and bulk retry/dismiss. `dead` rows are never pruned; `succeeded` and `dismissed` rows are pruned after 90 days.
+- **The drain is watched.** `/health` reports the age of the oldest ready row and the number of dead rows, and degrades when either passes its limit; the job logs its own death so a queue-level failure is not inferred from silence.
+- **Claim order is priority then FIFO.** Revocations carry a higher priority than pushes, so a backlog of enrolments cannot delay a withdrawn student losing access.
+- **Deduplication covers the work still owed, not the whole history.** `enqueue` returns the existing row while it is `pending`, `processing` or `retrying`; once it is `succeeded`, `dead` or `dismissed` the occurrence is over, so the finished row keeps its history under `superseded:{id}` and the key moves to a new row. Returning the finished row instead would silently drop a re-enrolment after an outage, or a second withdrawal of the same enrolment.
 
 ---
 
