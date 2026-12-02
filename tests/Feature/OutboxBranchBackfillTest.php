@@ -10,10 +10,10 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
-/**
- * The upgrade path for the outbox's branch column.
+/** The upgrade path for the outbox's branch column.
  *
  * The backfill only runs when the column is added, so a freshly migrated test
  * database never reaches it: every row is written after the column exists. This
@@ -109,8 +109,51 @@ final class OutboxBranchBackfillTest extends TestCase
         $this->assertNull($this->branchOf($otherEntity), 'Only enrolment work has a record to read a branch from.');
     }
 
-    /**
-     * A row as the pre-branch schema held it: it names the enrolment it acts on
+    public function test_the_follow_up_migration_crosses_a_chunk_boundary(): void
+    {
+        $migration = require database_path('migrations/2026_12_01_000001_backfill_outbox_branch_ids.php');
+
+        $firstBranch = Branch::factory()->create();
+        $secondBranch = Branch::factory()->create();
+
+        // Chunk size 5000 shipped: rows 1-5000 in one chunk, the next two in the next.
+        // `chunkById` must continue from the last id it saw; an off-by-one would leave
+        // every row after the first chunk silently unplaced — the whole population of a busy queue.
+        $firstEnrollment = Enrollment::factory()->create(['branch_id' => $firstBranch->id]);
+        $this->bulkLegacyRows(5000, 'enrollment_push', $firstEnrollment->id);
+
+        $secondEnrollment = Enrollment::factory()->create(['branch_id' => $secondBranch->id]);
+        $this->bulkLegacyRows(2, 'enrollment_push', $secondEnrollment->id);
+
+        $migration->up();
+
+        $this->assertSame(
+            0,
+            DB::table('outbox')->whereNull('branch_id')->count(),
+            'Rows after the chunk boundary must be placed too.'
+        );
+        $this->assertSame(5000, DB::table('outbox')->where('branch_id', $firstBranch->id)->count());
+        $this->assertSame(2, DB::table('outbox')->where('branch_id', $secondBranch->id)->count());
+    }
+
+    /** Insert `$count` unplaced rows of one entity type, in batches. */
+    private function bulkLegacyRows(int $count, string $entityType, int $entityId): void
+    {
+        $now = now();
+
+        foreach (array_chunk(range(1, $count), 100) as $batch) {
+            DB::table('outbox')->insert(array_map(fn (): array => [
+                'entity_type' => $entityType,
+                'entity_id' => $entityId,
+                'action' => 'push',
+                'idempotency_key' => Str::uuid(),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], $batch));
+        }
+    }
+
+    /** A row as the pre-branch schema held it: it names the enrolment it acts on
      * and carries no branch of its own.
      *
      * @return object{id: int}
