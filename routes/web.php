@@ -13,6 +13,7 @@ use App\Modules\Admissions\Http\Controllers\ApplicationDocumentDownloadControlle
 use App\Modules\Admissions\Http\Controllers\SendEmailVerificationController;
 use App\Modules\Admissions\Http\Controllers\VerifyEmailController;
 use App\Modules\Finance\Http\Controllers\ReceiptDownloadController;
+use App\Modules\Platform\Http\Controllers\AuditLogController;
 use App\Modules\Platform\Http\Controllers\HealthController;
 use App\Modules\Platform\Http\Controllers\IntegrationIssuesController;
 use App\Modules\Platform\Http\Controllers\OutboxDeadHealthController;
@@ -90,6 +91,12 @@ Route::middleware('auth')->group(function (): void {
 
 // Deployment/readiness probe (docs/ARCHITECTURE.md §11).
 Route::get('/health', HealthController::class)->name('health');
+
+// Audit trail (SECURITY.md §3.2). The permission decides who may read audit
+// rows at all; the controller narrows a branch role to its own branch.
+Route::middleware(['auth', 'can:platform.audit.view'])->group(function (): void {
+    Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
+});
 // Integration Issues (ROADMAP Phase 5, ADR-008): a `dead` outbox row needs a
 // human. `learning.sync.retry` owns the Moodle sync, so it gates both reading
 // the queue and acting on it.
