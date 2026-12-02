@@ -7,6 +7,7 @@ namespace App\Modules\Platform\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
@@ -24,6 +25,13 @@ use InvalidArgumentException;
  * A `dead` row requires staff action from the Integration Issues screen, which
  * either re-queues it or moves it to `dismissed` with the reason and actor kept.
  *
+ * A row belongs to the branch of the record it acts on (`branch_id`), and the
+ * screen is scoped to it — the payload can name a student. `visibleTo()` is the
+ * single definition of that scope, shared by the list and the policy. The model
+ * deliberately has no branch global scope: the drain must claim work from every
+ * branch, and it runs without an authenticated branch anyway.
+ *
+ * @property int|null $branch_id
  * @property Carbon|null $dismissed_at
  * @property string|null $dismiss_reason
  * @property int|null $dismissed_by
@@ -99,6 +107,9 @@ final class Outbox extends Model
      */
     public const LIVE_STATES = ['pending', 'processing', 'retrying'];
 
+    /** Entity types about a branch's student; `enqueue()` refuses these without a `branch_id`. */
+    public const BRANCH_SCOPED_ENTITY_TYPES = ['enrollment_push', 'enrollment_revocation'];
+
     /** A delivered or dismissed row is kept this long for audit, then pruned. */
     public const PRUNE_AFTER_DAYS = 90;
 
@@ -133,6 +144,7 @@ final class Outbox extends Model
     protected $casts = [
         'id' => 'integer',
         'entity_type' => 'string',
+        'branch_id' => 'integer',
         'action' => 'string',
         'priority' => 'integer',
         'state' => 'string',
@@ -166,6 +178,56 @@ final class Outbox extends Model
     }
 
     /**
+     * The branch whose work the row is, for the Integration Issues screen.
+     *
+     * The model has no branch global scope (the drain claims every branch), so
+     * the screen scopes its own query and reads this only to say whose work a
+     * row is. A trashed branch still names itself: its rows keep `branch_id`
+     * until the branch is hard-deleted.
+     *
+     * @return BelongsTo<Branch, $this>
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class)->withTrashed();
+    }
+
+    /**
+     * Rows this actor may read, and therefore act on (SECURITY.md §3.3).
+     *
+     * Institute-level roles read every branch; a branch role reads only its own;
+     * an actor with no branch reads nothing. An actor this model cannot identify
+     * as a `User` — a guest or a future token identity — gets the same answer as
+     * a branchless one: "see everything" is the wrong default for a list whose
+     * payload names students.
+     *
+     * One definition on purpose: the screen's list, the policy and any future
+     * export or API must not each decide whose rows they can see.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeVisibleTo(Builder $query, mixed $actor): void
+    {
+        if (! $actor instanceof User) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        if ($actor->hasAnyRole(User::INSTITUTE_LEVEL_ROLES)) {
+            return;
+        }
+
+        if ($actor->branch_id === null) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->where('branch_id', $actor->branch_id);
+    }
+
+    /**
      * Enqueue one unit of work, once.
      *
      * The idempotency key is required and the column is unique, so a producer
@@ -180,10 +242,27 @@ final class Outbox extends Model
      * delivered work is delivered again; handlers are idempotent at the Moodle
      * side, and ADR-008 records the trade-off.
      *
+     * A branch-scoped row must name the branch of the record it acts on: there
+     * is no fallback to the acting request's `BranchContext`, which is null for
+     * institute-level actors and would leave the row invisible to that branch.
+     * Rows of {@see self::BRANCH_SCOPED_ENTITY_TYPES} without one are refused.
+     *
      * @param  array<string, mixed>  $attributes
      */
     public static function enqueue(array $attributes): self
     {
+        $entityType = $attributes['entity_type'] ?? null;
+
+        if (
+            in_array($entityType, self::BRANCH_SCOPED_ENTITY_TYPES, true)
+            && ($attributes['branch_id'] ?? null) === null
+        ) {
+            throw new InvalidArgumentException(
+                "An outbox row of type [{$entityType}] must name the branch of the record it acts on; "
+                    .'the acting branch context is not a substitute.',
+            );
+        }
+
         $key = $attributes['idempotency_key'] ?? null;
 
         if (! is_string($key) || $key === '') {
