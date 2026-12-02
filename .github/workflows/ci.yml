@@ -182,40 +182,62 @@ jobs:
           jq -e '.checks.redis.ok and .checks.redis.detail == "PONG"' /tmp/health.json
           jq -e '.checks.storage.ok and .checks.storage.detail == "s3"' /tmp/health.json
 
+      # The suite's RefreshDatabase runs `migrate:fresh`, so it gets its own empty
+      # database rather than the `ims` one /health just proved migrated.
+      - name: Create the test database
+        run: docker exec ${{ job.services.postgres.id }} createdb -U ims ims_test
+
+      # `phpunit.xml` force-sets sqlite, so a Postgres run has to come from
+      # phpunit.pgsql.xml: the environment alone is overridden and the suite would
+      # quietly test sqlite a second time. tests/Feature/PostgresDriverTest fails
+      # the run if that ever stops holding.
+      #
       # Money and the callback path own the dialect-sensitive schema: enum check
       # constraints, unique transaction ids and the transaction a callback runs
       # inside. They go first so a failure names the slice, not the whole suite;
       # --fail-on-skipped proves they actually ran against Postgres.
       - name: Finance and payment webhooks against Postgres
-        run: ./vendor/bin/phpunit --filter='FinanceTest|PaymentWebhookTest' --fail-on-skipped
+        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='FinanceTest|PaymentWebhookTest' --fail-on-skipped
         env:
-          DB_CONNECTION: pgsql
           DB_HOST: 127.0.0.1
           DB_PORT: 5432
-          DB_DATABASE: ims
           DB_USERNAME: ims
           DB_PASSWORD: secret
 
       # The sqlite unit suite fakes the dialect. The full suite against the real
-      # Postgres service here catches dialect differences (JSON, case sensitivity,
-      # interval/date arithmetic, unique constraint names) that sqlite can never
-      # surface, so sqlite-clean and postgres-clean are separate assertions.
-      - name: Run the full suite against Postgres
-        run: |
-          ./vendor/bin/phpunit --fail-on-skipped
+      # Postgres service here catches dialect differences (numeric strings from
+      # SUM(), JSON, case sensitivity, interval/date arithmetic, constraint names)
+      # that sqlite can never surface, so sqlite-clean and postgres-clean are
+      # separate assertions.
+      - name: Finance and payment webhooks against Postgres
+        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='FinanceTest|PaymentWebhookTest' --fail-on-skipped
         env:
-          DB_CONNECTION: pgsql
           DB_HOST: 127.0.0.1
           DB_PORT: 5432
-          DB_DATABASE: ims
           DB_USERNAME: ims
           DB_PASSWORD: secret
 
-      # The guard-window lock tests skip themselves on sqlite, so they need the
-      # only real Postgres they can reach. Fail if they skip instead.
+      # The outbox test suites against Postgres: dialect-sensitive scenarios
+      # involving branch scoping, race‑safe retry/dismiss, and audit‑log access
+      # controls. These catch Postgres‑specific JSON handling, numeric‑string SUM
+      # return types, and case‑sensitive enum constraints that sqlite cannot.
+      - name: Outbox test suites against Postgres
+        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='OutboxBranchBackfillTest|IntegrationIssuesScreenTest|AuditLogViewerTest|DeadJobReportTest' --fail-on-skipped
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_USERNAME: ims
+          DB_PASSWORD: secret
+
+      # The guard-window lock tests skip themselves outside Postgres, so they need
+      # the real service. Fail if they skip instead.
       - name: Branch move concurrency (Postgres only)
-        run: |
-          ./vendor/bin/phpunit --filter=BranchMoveConcurrencyTest --fail-on-skipped
+        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter=BranchMoveConcurrencyTest --fail-on-skipped
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_USERNAME: ims
+          DB_PASSWORD: secret
 
   assets:
     name: Front-end build
