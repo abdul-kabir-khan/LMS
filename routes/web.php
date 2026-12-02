@@ -15,6 +15,7 @@ use App\Modules\Admissions\Http\Controllers\VerifyEmailController;
 use App\Modules\Finance\Http\Controllers\ReceiptDownloadController;
 use App\Modules\Platform\Http\Controllers\HealthController;
 use App\Modules\Platform\Http\Controllers\IntegrationIssuesController;
+use App\Modules\Platform\Http\Controllers\OutboxDeadHealthController;
 use App\Modules\Students\Http\Controllers\StudentDocumentDownloadController;
 use Illuminate\Support\Facades\Route;
 
@@ -92,8 +93,7 @@ Route::get('/health', HealthController::class)->name('health');
 // Integration Issues (ROADMAP Phase 5, ADR-008): a `dead` outbox row needs a
 // human. `learning.sync.retry` owns the Moodle sync, so it gates both reading
 // the queue and acting on it.
-Route::middleware(['auth', 'can:learning.sync.retry'])->group(function (): void )
-{
+Route::middleware(['auth', 'can:learning.sync.retry'])->group(function (): void {
     Route::get('/integration-issues', [IntegrationIssuesController::class, 'index'])->name('integration-issues.index');
 
     // Bulk actions first: a burst of failures should be one click, not fifty.
@@ -102,7 +102,15 @@ Route::middleware(['auth', 'can:learning.sync.retry'])->group(function (): void 
 
     Route::post('/integration-issues/{job}/retry', [IntegrationIssuesController::class, 'retry'])->name('integration-issues.retry');
     Route::post('/integration-issues/{job}/dismiss', [IntegrationIssuesController::class, 'dismiss'])->name('integration-issues.dismiss');
-};
+
+    // Institute-level only: placing an unassigned row decides who can see it.
+    Route::post('/integration-issues/{job}/assign-branch', [IntegrationIssuesController::class, 'assignBranch'])->name('integration-issues.assign-branch');
+
+    // ADR-008 alerting: dead work per branch, 503 when a branch is over the
+    // threshold. The body names every branch, so the controller narrows it to
+    // institute-level roles; `learning.sync.retry` alone is not enough.
+    Route::get('/health/outbox-dead', OutboxDeadHealthController::class)->name('health.outbox-dead');
+});
 
 // Student documents are private: the signed, expiring URL *is* the authorisation
 // (DATA_MODEL.md §7 — documents are retained with the student record).
