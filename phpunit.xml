@@ -21,11 +21,14 @@
              container — which exports DB_CONNECTION=pgsql and CACHE_STORE=redis
              — would run `migrate:fresh` against the development database. -->
         <env name="DB_CONNECTION" value="sqlite" force="true"/>
+        <server name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:" force="true"/>
+        <server name="DB_DATABASE" value=":memory:"/>
         <!-- The cache is process-wide state: a shared store carries rate-limiter
              counters from one test to the next, so throttled routes start
              answering 429 halfway through a class. Array keeps it per test. -->
         <env name="CACHE_STORE" value="array" force="true"/>
+        <server name="CACHE_STORE" value="array"/>
     </php>
     <source>
         <include>
