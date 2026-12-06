@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="./vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <php>
+        <!-- The same suite as phpunit.xml, on the database the app ships on.
+
+             sqlite is fast but forgiving: SUM() comes back as an int there and as
+             a numeric string on Postgres, `enum` columns are real CHECK
+             constraints, LIKE is case-sensitive and date/interval arithmetic
+             differs. A green sqlite run says nothing about the dialect used in
+             production, so this configuration exists to be run as well.
+
+             DB_DATABASE is a separate database on purpose — RefreshDatabase runs
+             `migrate:fresh`, so pointing this at the dev database would erase it.
+             Host and credentials are inherited from the environment (the Compose
+             stack exports them); 127.0.0.1 is the CI and host default. -->
+        <env name="DB_CONNECTION" value="pgsql" force="true"/>
+        <server name="DB_CONNECTION" value="pgsql"/>
+        <env name="DB_DATABASE" value="ims_test" force="true"/>
+        <server name="DB_DATABASE" value="ims_test"/>
+        <env name="DB_HOST" value="127.0.0.1"/>
+
+        <!-- Read by tests/Feature/PostgresDriverTest, so a configuration that
+             silently falls back to sqlite fails instead of passing. -->
+        <env name="IMS_EXPECT_PGSQL" value="1" force="true"/>
+        <server name="IMS_EXPECT_PGSQL" value="1"/>
+
+        <!-- Same reason as phpunit.xml: a shared cache carries rate-limiter
+             counters between tests. -->
+        <env name="CACHE_STORE" value="array" force="true"/>
+        <server name="CACHE_STORE" value="array"/>
+    </php>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+</phpunit>

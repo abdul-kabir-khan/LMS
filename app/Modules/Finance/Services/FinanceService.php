@@ -6,23 +6,30 @@ namespace App\Modules\Finance\Services;
 
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Finance\Enums\DiscountStatus;
+use App\Modules\Finance\Enums\InstallmentStatus;
 use App\Modules\Finance\Enums\InvoiceStatus;
 use App\Modules\Finance\Enums\LedgerAccount;
 use App\Modules\Finance\Enums\PaymentMethod;
+use App\Modules\Finance\Enums\RefundStatus;
 use App\Modules\Finance\Models\Discount;
 use App\Modules\Finance\Models\FeeAssignment;
+use App\Modules\Finance\Models\Installment;
 use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Models\InvoiceLine;
 use App\Modules\Finance\Models\LedgerEntry;
 use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Models\Receipt;
+use App\Modules\Finance\Models\Refund;
 use App\Modules\Finance\Notifications\ReceiptIssuedNotification;
+use App\Modules\Finance\Support\InstallmentSchedule;
 use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Platform\Services\SequenceAllocator;
 use App\Modules\Students\Models\Student;
 use App\Support\Money;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +39,7 @@ use Throwable;
 
 final class FinanceService
 {
-    private const REFRESH_RELATIONS = ['lines', 'feeAssignment', 'branch', 'enrollment.branch'];
+    private const REFRESH_RELATIONS = ['lines', 'installments', 'feeAssignment', 'branch', 'enrollment.branch'];
 
     public function __construct(
         private readonly SequenceAllocator $sequences,
@@ -111,6 +118,7 @@ final class FinanceService
         ?CarbonInterface $issuedAt = null,
         ?CarbonInterface $dueDate = null,
         string $planKey = 'full',
+        ?int $installmentCount = null,
     ): Invoice {
         $assignment = $this->assignmentForEnrollment($enrollment->getKey());
 
@@ -120,27 +128,86 @@ final class FinanceService
             ->first());
 
         if ($existing !== null) {
+            // An issued invoice already has its schedule; regenerating must not
+            // re-split it any more than it may re-price it.
             return $this->ensureIssued($existing, $issue, $issuedAt, $dueDate, $assignment);
+        }
+
+        if ($installmentCount !== null) {
+            $assignment = $this->rememberInstallmentPlan($assignment, $installmentCount);
         }
 
         return DB::transaction(function () use ($enrollment, $assignment, $issue, $issuedAt, $dueDate, $planKey): Invoice {
             $number = $issue ? $this->numberForEnrollment($enrollment) : null;
 
+            $issueDate = $issuedAt instanceof CarbonInterface ? $issuedAt->copy() : now();
+            $firstDue = $dueDate instanceof CarbonInterface
+                ? $dueDate->copy()
+                : $issueDate->copy()->addDays(InstallmentSchedule::DEFAULT_INTERVAL_DAYS);
+
+            // A draft invoice has no schedule yet: it is not owed, so nothing can
+            // fall due. The schedule is built when it is issued.
+            $schedule = $issue
+                ? InstallmentSchedule::split(
+                    $assignment->payable_paisa,
+                    $assignment->installmentCount(),
+                    $firstDue,
+                    $assignment->intervalDays(),
+                )
+                : [];
+
             $invoice = Invoice::create([
                 'branch_id' => $enrollment->branch_id,
                 'enrollment_id' => $enrollment->getKey(),
                 'number' => $number,
-                'issued_at' => $issuedAt?->toDateString() ?? now()->toDateString(),
-                'due_date' => $dueDate?->toDateString() ?? now()->addDays(30)->toDateString(),
+                'issued_at' => $issueDate->toDateString(),
+                // The invoice's own due date is the final installment's date: it
+                // is when the whole balance must be settled.
+                'due_date' => $this->finalDueDate($schedule, $firstDue),
                 'amount_paisa' => $assignment->payable_paisa,
                 'status' => $issue ? InvoiceStatus::Issued : InvoiceStatus::Draft,
                 'plan_key' => $planKey,
             ]);
 
             $this->addLinesFor($invoice, $assignment);
+            $this->addInstallmentsFor($invoice, $schedule);
 
-            return $invoice->fresh(['lines', 'feeAssignment']);
+            return $invoice->fresh(self::REFRESH_RELATIONS);
         });
+    }
+
+    /**
+     * Persist the chosen plan on the assignment before the schedule is built, so
+     * a draft that is issued later reproduces the same split.
+     */
+    private function rememberInstallmentPlan(FeeAssignment $assignment, int $installmentCount): FeeAssignment
+    {
+        $assignment->forceFill([
+            'plan' => $assignment->planWith($installmentCount),
+        ])->save();
+
+        return $assignment;
+    }
+
+    /** @param list<array{sequence: int, due_date: string, amount_paisa: int}> $schedule */
+    private function finalDueDate(array $schedule, CarbonInterface $fallback): string
+    {
+        return $schedule === [] ? $fallback->toDateString() : $schedule[count($schedule) - 1]['due_date'];
+    }
+
+    /** @param list<array{sequence: int, due_date: string, amount_paisa: int}> $schedule */
+    private function addInstallmentsFor(Invoice $invoice, array $schedule): void
+    {
+        foreach ($schedule as $row) {
+            Installment::create([
+                'invoice_id' => $invoice->getKey(),
+                'sequence' => $row['sequence'],
+                'due_date' => $row['due_date'],
+                'amount_paisa' => $row['amount_paisa'],
+                'paid_paisa' => 0,
+                'status' => InstallmentStatus::Pending,
+            ]);
+        }
     }
 
     private function numberForEnrollment(Enrollment $enrollment): string
@@ -227,12 +294,424 @@ final class FinanceService
                 'reference_id' => $payment->getKey(),
             ]);
 
+            // The schedule is settled in order, so "how much of installment 2 is
+            // still owed" stays answerable without replaying payments.
+            $this->applyToInstallments($locked, $amountPaisa);
+
             if ($amountPaisa === $outstanding) {
                 $locked->forceFill(['status' => InvoiceStatus::Paid])->save();
             }
 
             return $payment;
         });
+    }
+
+    /**
+     * Settle the invoice's installments from the earliest one, splitting a partial
+     * payment across the boundary where needed. An invoice issued before
+     * scheduling existed has no rows, so there is nothing to allocate.
+     */
+    private function applyToInstallments(Invoice $invoice, int $amountPaisa): void
+    {
+        if ($amountPaisa <= 0) {
+            return;
+        }
+
+        $remaining = $amountPaisa;
+
+        $installments = Installment::query()
+            ->where('invoice_id', $invoice->getKey())
+            ->orderBy('sequence')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($installments as $installment) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $open = $installment->amount_paisa - $installment->paid_paisa;
+
+            if ($open <= 0) {
+                continue;
+            }
+
+            $applied = min($open, $remaining);
+            $paid = $installment->paid_paisa + $applied;
+
+            $installment->forceFill([
+                'paid_paisa' => $paid,
+                'status' => $paid >= $installment->amount_paisa
+                    ? InstallmentStatus::Paid
+                    : InstallmentStatus::Partial,
+            ])->save();
+
+            $remaining -= $applied;
+        }
+    }
+
+    /**
+     * Request a refund against a recorded payment (FR-FIN-08, DATA_MODEL.md §3.5).
+     *
+     * The refund is stored as `requested`; it posts nothing to the ledger.
+     * The amount cannot exceed the invoice's net paid amount (total paid minus
+     * any already-approved refunds). Pending refunds on the same payment are
+     * refused. Requester needs `finance.refund.request` permission.
+     */
+    public function requestRefund(Payment $payment, int $amountPaisa, string $reason, Model $requester): Refund
+    {
+        if ($amountPaisa <= 0) {
+            throw new \InvalidArgumentException('Refund amount must be greater than zero.');
+        }
+
+        $invoice = $payment->invoice->loadMissing('branch');
+
+        if ($invoice->status !== InvoiceStatus::Paid) {
+            throw new \InvalidArgumentException('Only a paid invoice can be refunded.');
+        }
+
+        // paidPaisa() is already net of approved refunds; subtracting them a
+        // second time would refuse a refund that is still within what is owed.
+        $outstanding = $invoice->paidPaisa();
+
+        if ($amountPaisa > $outstanding) {
+            throw new \InvalidArgumentException("Refund amount ({$amountPaisa}) exceeds the net paid amount ({$outstanding}).");
+        }
+
+        // One pending refund per payment.
+        $existingPending = Refund::where('payment_id', $payment->getKey())
+            ->where('status', RefundStatus::Requested)
+            ->first();
+
+        if ($existingPending !== null) {
+            throw new \InvalidArgumentException('A pending refund already exists for this payment.');
+        }
+
+        if (! $requester->can('finance.refund.request')) {
+            throw new AuthorizationException('Insufficient permission to request a refund.');
+        }
+
+        if (! $this->withinBranch($requester, $invoice)) {
+            throw new AuthorizationException('Requester must belong to the invoice\'s branch.');
+        }
+
+        return Refund::create([
+            'payment_id' => $payment->getKey(),
+            'branch_id' => $invoice->branch_id,
+            'amount_paisa' => $amountPaisa,
+            'reason' => $reason,
+            'status' => RefundStatus::Requested,
+            'requested_by' => $requester->getKey(),
+        ]);
+    }
+
+    /**
+     * Approve a refund (FR-FIN-08, DATA_MODEL.md §3.5).
+     *
+     * The second person posts two ledger entries (fee_revenue debit + refund
+     * credit) and issues a `CR-` credit receipt. Only the approver may approve.
+     * Requester cannot approve their own refund. Approver needs
+     * `finance.refund.approve` permission.
+     */
+    public function approveRefund(Refund $refund, Model $approver): Refund
+    {
+        if ($refund->status !== RefundStatus::Requested) {
+            throw new \InvalidArgumentException('Only a requested refund can be approved.');
+        }
+
+        if ($refund->approved_by !== null) {
+            throw new \InvalidArgumentException('This refund has already been approved.');
+        }
+
+        if (! $approver->can('finance.refund.approve')) {
+            throw new AuthorizationException('Insufficient permission to approve a refund.');
+        }
+
+        if (! $this->withinBranch($approver, $refund)) {
+            throw new AuthorizationException('Approver must belong to the refund\'s branch.');
+        }
+
+        if ($approver->id === $refund->requested_by) {
+            throw new AuthorizationException('The requester must not approve their own refund.');
+        }
+
+        return DB::transaction(function () use ($refund, $approver): Refund {
+            $payment = $refund->payment->loadMissing('invoice.branch');
+            $invoice = $payment->invoice;
+
+            $refund->forceFill([
+                'status' => RefundStatus::Approved,
+                'approved_by' => $approver->getKey(),
+                'processed_at' => now(),
+            ])->save();
+
+            // Post reversal: fee_revenue debited, refund credited.
+            LedgerEntry::create([
+                'entry_date' => now()->toDateString(),
+                'account' => LedgerAccount::FeeRevenue,
+                'debit_paisa' => $refund->amount_paisa,
+                'credit_paisa' => 0,
+                'reference_type' => $refund->getMorphClass(),
+                'reference_id' => $refund->getKey(),
+            ]);
+
+            LedgerEntry::create([
+                'entry_date' => now()->toDateString(),
+                'account' => LedgerAccount::Refund,
+                'debit_paisa' => 0,
+                'credit_paisa' => $refund->amount_paisa,
+                'reference_type' => $refund->getMorphClass(),
+                'reference_id' => $refund->getKey(),
+            ]);
+
+            // Issue credit receipt.
+            $this->createCreditReceipt($refund);
+
+            // The invoice becomes owed again at the refunded amount.
+            $invoice->forceFill([
+                'status' => InvoiceStatus::Issued,
+            ])->save();
+
+            return $refund->fresh();
+        });
+    }
+
+    /**
+     * Create a credit receipt for an approved refund.
+     *
+     * A credit note is a document the student receives, so it gets the same
+     * treatment as a payment receipt: a number, a rendered PDF and a stored file
+     * row. Without the file the record said a receipt existed while there was
+     * nothing to hand out.
+     */
+    private function createCreditReceipt(Refund $refund): Receipt
+    {
+        $payment = $refund->payment->loadMissing('branch');
+        $invoice = $payment->invoice->loadMissing('branch');
+
+        $branchCode = $invoice->branch->code;
+        $sequence = $this->sequences->next("receipt_number:{$branchCode}:{$invoice->issued_at->year}");
+
+        $receipt = Receipt::create([
+            'number' => 'CR-'.$branchCode.'-'.$invoice->issued_at->year.'-'.str_pad((string) $sequence, 5, '0', STR_PAD_LEFT),
+            'payment_id' => $refund->payment_id,
+            'branch_id' => $invoice->branch_id,
+            'refund_id' => $refund->getKey(),
+            'issued_at' => $invoice->issued_at,
+        ]);
+
+        $file = $this->storeReceiptPdf($receipt, $this->receipts->render($receipt));
+
+        $receipt->forceFill(['pdf_file_id' => $file->getKey()])->save();
+
+        return $receipt->fresh(['pdfFile']);
+    }
+
+    /**
+     * Reject a refund (FR-FIN-08, DATA_MODEL.md §3.5).
+     *
+     * Posts nothing to the ledger. The refund status becomes `rejected`.
+     * The approver's ID is recorded; the payment is unblocked for a new request.
+     */
+    public function rejectRefund(Refund $refund, Model $approver): Refund
+    {
+        if ($refund->status === RefundStatus::Approved) {
+            throw new \InvalidArgumentException('An approved refund must not be rejected.');
+        }
+
+        if (! $approver->can('finance.refund.approve')) {
+            throw new AuthorizationException('Insufficient permission to reject a refund.');
+        }
+
+        if (! $this->withinBranch($approver, $refund)) {
+            throw new AuthorizationException('Approver must belong to the refund\'s branch.');
+        }
+
+        return DB::transaction(function () use ($refund, $approver): Refund {
+            $refund->forceFill([
+                'status' => RefundStatus::Rejected,
+                'approved_by' => $approver->getKey(),
+            ])->save();
+
+            return $refund->fresh();
+        });
+    }
+
+    /**
+     * Ledger reconciliation report for a date range (FR-RPT-04, DATA_MODEL.md §3.5).
+     *
+     * Returns totals per account, plus collections, refunds, and net revenue.
+     * The ledger totals must equal the source-of-truth totals for the same filter.
+     */
+    public function ledgerReport(?CarbonInterface $from = null, ?CarbonInterface $to = null, ?int $branchId = null): array
+    {
+        $from ??= now()->subDays(30)->startOfDay();
+        $to ??= now()->endOfDay();
+
+        $fromDate = $from->toDateString();
+        $toDate = $to->toDateString();
+
+        // `ledger_entries` carries no branch of its own: a row belongs to the
+        // branch of the payment or refund it references, so a one-branch report
+        // has to filter through those tables. Passing a `$branchId` used to be
+        // silently ignored (the page supplied a third argument the signature did
+        // not take), which is how one branch's figures ended up in another's
+        // report.
+        $scopedToBranch = function ($query) use ($branchId): void {
+            if ($branchId === null) {
+                return;
+            }
+
+            $query->where(function ($entries) use ($branchId): void {
+                $entries
+                    ->where(function ($payments) use ($branchId): void {
+                        $payments->where('reference_type', (new Payment)->getMorphClass())
+                            ->whereIn('reference_id', DB::table('payments')->where('branch_id', $branchId)->select('id'));
+                    })
+                    ->orWhere(function ($refunds) use ($branchId): void {
+                        $refunds->where('reference_type', (new Refund)->getMorphClass())
+                            ->whereIn('reference_id', DB::table('refunds')->where('branch_id', $branchId)->select('id'));
+                    });
+            });
+        };
+
+        // --- Ledger totals per account ---
+        $accounts = [];
+
+        foreach (LedgerAccount::cases() as $account) {
+            $acct = $account->value;
+
+            $credits = DB::table('ledger_entries')
+                ->where('account', $acct)
+                ->whereDate('entry_date', '>=', $fromDate)
+                ->whereDate('entry_date', '<=', $toDate);
+            $scopedToBranch($credits);
+
+            $debits = DB::table('ledger_entries')
+                ->where('account', $acct)
+                ->whereDate('entry_date', '>=', $fromDate)
+                ->whereDate('entry_date', '<=', $toDate);
+            $scopedToBranch($debits);
+
+            $accounts[$acct] = [
+                'debit' => (int) $debits->sum('debit_paisa'),
+                'credit' => (int) $credits->sum('credit_paisa'),
+            ];
+        }
+
+        // --- Source totals ---
+        // Every payment taken against an invoice that was not voided is money
+        // collected. The filter used to exclude *paid* invoices as well, which is
+        // exactly the case a settled invoice is in, so collections read zero.
+        $sourceCredits = DB::table('payments')
+            ->whereNotNull('paid_at')
+            ->whereIn('invoice_id', DB::table('invoices')->where('status', '!=', InvoiceStatus::Void->value)->select('id'))
+            ->when($branchId !== null, fn ($query) => $query->where('branch_id', $branchId))
+            ->whereDate('paid_at', '>=', $fromDate)
+            ->whereDate('paid_at', '<=', $toDate)
+            ->sum('amount_paisa');
+
+        // Approved refunds post a debit to the refund account.
+        $sourceRefunds = DB::table('refunds')
+            ->where('status', RefundStatus::Approved->value)
+            ->whereNotNull('processed_at')
+            ->when($branchId !== null, fn ($query) => $query->where('branch_id', $branchId))
+            ->whereDate('processed_at', '>=', $fromDate)
+            ->whereDate('processed_at', '<=', $toDate)
+            ->sum('amount_paisa');
+
+        return [
+            'accounts' => $accounts,
+            'collections' => (int) $sourceCredits,
+            'refunds' => (int) $sourceRefunds,
+            'net_revenue' => (int) $sourceCredits - (int) $sourceRefunds,
+        ];
+    }
+
+    /**
+     * Aging report for an enrollment (FR-RPT-02).
+     *
+     * Returns the outstanding amount per age bucket, keyed `current`, `1-30`,
+     * `31-60`, `61-90`, `90+`. The buckets *are* the report, so they are returned
+     * directly: the previous `['outstanding' => …, 'buckets' => …]` wrapper made
+     * callers summing the report add an array to an int.
+     *
+     * A refunded invoice counts as owed again at the refunded amount.
+     */
+    public function agingReport(Enrollment $enrollment): array
+    {
+        $buckets = [
+            'current' => 0,
+            '1-30' => 0,
+            '31-60' => 0,
+            '61-90' => 0,
+            '90+' => 0,
+        ];
+
+        $invoices = Invoice::where('enrollment_id', $enrollment->getKey())
+            ->whereNotIn('status', [InvoiceStatus::Paid->value, InvoiceStatus::Void->value])
+            ->get();
+
+        foreach ($invoices as $invoice) {
+            foreach ($invoice->installments as $installment) {
+                if ($installment->isPaid()) {
+                    continue;
+                }
+
+                $due = Carbon::parse($installment->due_date);
+                $ageDays = (int) now()->startOfDay()->diffInDays($due->startOfDay(), abs: true);
+                $open = $installment->amount_paisa - $installment->paid_paisa;
+
+                if ($ageDays <= 0) {
+                    $buckets['current'] += $open;
+                } elseif ($ageDays <= 30) {
+                    $buckets['1-30'] += $open;
+                } elseif ($ageDays <= 60) {
+                    $buckets['31-60'] += $open;
+                } elseif ($ageDays <= 90) {
+                    $buckets['61-90'] += $open;
+                } else {
+                    $buckets['90+'] += $open;
+                }
+            }
+
+            // If the invoice was refunded, count the refunded amount as owed again.
+            // Read through the tables rather than the scoped models: the report is
+            // asked for one invoice that already names its branch.
+            $refunds = DB::table('refunds')
+                ->where('branch_id', $invoice->branch_id)
+                ->where('status', RefundStatus::Approved->value)
+                ->whereIn('payment_id', DB::table('payments')->where('invoice_id', $invoice->getKey())->select('id'))
+                ->pluck('amount_paisa');
+
+            foreach ($refunds as $refundAmount) {
+                $buckets['current'] += (int) $refundAmount;
+            }
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * Check whether a user belongs to the same branch as the given invoice or refund.
+     */
+    private function withinBranch(Model $user, $target): bool
+    {
+        if ($target instanceof Invoice) {
+            $branchId = $target->branch_id;
+        } elseif ($target instanceof Refund) {
+            $branchId = $target->branch_id;
+        } else {
+            return true;
+        }
+
+        $userBranch = $user->branch_id ?? null;
+
+        if ($userBranch === null || $branchId === null) {
+            return true;
+        }
+
+        return (string) $userBranch === (string) $branchId;
     }
 
     public function issueReceiptFor(Payment $payment, ?CarbonInterface $issuedAt = null): Receipt
@@ -430,15 +909,27 @@ final class FinanceService
         }
 
         $issuedAt ??= now();
-        $dueDate ??= now()->addDays(30);
+        $firstDue = $dueDate?->copy() ?? $issuedAt->copy()->addDays(InstallmentSchedule::DEFAULT_INTERVAL_DAYS);
 
-        return DB::transaction(function () use ($invoice, $issuedAt, $dueDate, $assignment): Invoice {
+        return DB::transaction(function () use ($invoice, $issuedAt, $firstDue, $assignment): Invoice {
             $invoice->lines()->delete();
+            // A draft carries no schedule (nothing is owed yet), but clear any
+            // half-built rows so issuing cannot leave a stale one behind.
+            $invoice->installments()->delete();
             $this->addLinesFor($invoice, $assignment);
+
+            $schedule = InstallmentSchedule::split(
+                $assignment->payable_paisa,
+                $assignment->installmentCount(),
+                $firstDue,
+                $assignment->intervalDays(),
+            );
+
+            $this->addInstallmentsFor($invoice, $schedule);
 
             $invoice->forceFill([
                 'issued_at' => $issuedAt->toDateString(),
-                'due_date' => $dueDate->toDateString(),
+                'due_date' => $this->finalDueDate($schedule, $firstDue),
                 'amount_paisa' => $assignment->payable_paisa,
                 'status' => InvoiceStatus::Issued,
                 'number' => $invoice->number ?? $this->numberForEnrollment($invoice->enrollment),

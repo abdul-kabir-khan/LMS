@@ -23,6 +23,23 @@ return [
         'fake' => [
             'secret' => env('PAYMENT_GATEWAY_SECRET', ''),
         ],
+
+        /*
+        | The live provider (ADR-019). `webhook_secret` is the shared secret from
+        | the Safepay dashboard's Endpoints page; without it every callback is
+        | refused. The sandbox flag and API keys are for checkout initiation, which
+        | lands once sandbox credentials exist.
+        */
+        'safepay' => [
+            'sandbox' => (bool) env('PAYMENT_GATEWAY_SAFEPAY_SANDBOX', true),
+            'public_key' => env('PAYMENT_GATEWAY_SAFEPAY_PUBLIC_KEY', ''),
+            'secret_key' => env('PAYMENT_GATEWAY_SAFEPAY_SECRET_KEY', ''),
+            'webhook_secret' => env('PAYMENT_GATEWAY_SAFEPAY_WEBHOOK_SECRET', ''),
+
+            // A captured callback is refused once its timestamp is older than this,
+            // so a replay cannot be credited a second time (ADR-019).
+            'tolerance_seconds' => (int) env('PAYMENT_GATEWAY_SAFEPAY_TOLERANCE', 300),
+        ],
     ],
 
     /*

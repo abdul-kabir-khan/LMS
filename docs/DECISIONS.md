@@ -24,6 +24,9 @@ Status values: `Proposed` · `Accepted` · `Superseded by ADR-XXX`
 | 014 | Progressive Web App instead of a native mobile app for v1 | Accepted |
 | 015 | English at launch, RTL-ready architecture | Accepted |
 | 016 | Docker Compose on a single VPS; GitHub Actions CI | Accepted |
+| 017 | Community MinIO build for local Compose | Accepted |
+| 018 | Branch moves are explicit, super-admin only, and carry a course's batches | Accepted |
+| 019 | Safepay as the one live payment provider | Accepted |
 
 ---
 
@@ -161,6 +164,8 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 - Some desired data may require several WS calls or be unavailable; these become pull jobs, not schema hacks.
 - The integration layer needs an anti-corruption layer translating IMS concepts to Moodle WS payloads (see `API_AND_INTEGRATION.md`).
 - Every WS function used must be recorded in the integration doc.
+- **One client, one binding.** `MoodleWebService` is bound to `HttpMoodleWebService` in `AppServiceProvider`, so the drain and any future caller share a single transport and a test can swap it. Code never instantiates the HTTP client itself.
+- **The roster is the producer.** `EnrollmentMoodleObserver` queues a push when an enrolment is created active and a revocation when it is withdrawn or cancelled; `StudentMoodleObserver` queues a revocation on each active enrolment when the student becomes withdrawn or dismissed. The panel writes status columns directly, so a service call is not a path every change takes — the observer is. Both only write outbox rows; nothing calls Moodle in-request.
 
 ---
 
@@ -183,6 +188,7 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 - **Retries follow a real ladder.** A failed attempt is not ready again until its row's `next_attempt_at`, which is set from 1 m, 5 m, 15 m, 1 h, 6 h, 24 h — seven attempts, so a day-long outage is a delay rather than a permanent failure. A run attempts each row at most once, and the attempt list lives only in memory, so the job is `$tries = 1` and unique: the queue must not replay a run seconds later.
 - **Delivery is at-least-once, deliberately.** A call that outlives the 15-minute claim lease is reclaimed and re-run, so a handler may see the same row twice. Handlers must therefore be idempotent at the Moodle side (`enrol_manual_enrol_users` updates rather than duplicates; `enrol_manual_unenrol_users` is a no-op on a missing enrolment), and `tests/Feature/OutboxReplayContractTest` pins that the reclaimed row is delivered again.
 - **A failure explains itself.** `last_error` is written by whichever code records the failure and is shown on the Integration Issues screen, alongside pagination, filters by entity type and age, and bulk retry/dismiss. `dead` rows are never pruned; `succeeded` and `dismissed` rows are pruned after 90 days.
+- **A dismissal stays readable.** Dismissing a row is permanent — no worker claims it again — so the reason and actor would be the only evidence of why the sync was abandoned, and they used to be unreachable: the screen listed `dead` rows only. The Integration Issues screen therefore has a second, read-only list (`?state=dismissed`) under the same `Outbox::visibleTo()` scope, ordered by `dismissed_at` and filterable the same way, which shows the reason, the actor, the attempt count and the last error. It offers no actions, because a dismissed row's work is over. The list is a state of the existing screen rather than a new page so the branch scope and the placement rules are not duplicated; retention is stated on the screen instead of being changed.
 - **The drain is watched.** `/health` reports the age of the oldest ready row and the number of dead rows, and degrades when either passes its limit; the job logs its own death so a queue-level failure is not inferred from silence.
 - **Claim order is priority then FIFO.** Revocations carry a higher priority than pushes, so a backlog of enrolments cannot delay a withdrawn student losing access.
 - **Deduplication covers the work still owed, not the whole history.** `enqueue` returns the existing row while it is `pending`, `processing` or `retrying`; once it is `succeeded`, `dead` or `dismissed` the occurrence is over, so the finished row keeps its history under `superseded:{id}` and the key moves to a new row. Returning the finished row instead would silently drop a re-enrolment after an outage, or a second withdrawal of the same enrolment.
@@ -384,3 +390,27 @@ Moodle completion certificates are optional learning artefacts and are **not** a
 - Batch locks are taken in ascending id order, and the transaction is retried on a concurrency error (`40P01`, `40001`), so a transient lock conflict becomes a replayed move rather than a 500. When the move runs inside a caller's own transaction, or when every retry loses, a deadlock is returned as a retryable validation error instead, because Laravel cannot safely replay a nested transaction. The ordering is defensive: a batch belongs to exactly one course and the course row is locked first, so two moves cannot currently share batch rows.
 - A batch may legitimately sit in a branch other than its course's: a course owned by one campus is often delivered as a batch at another, and the batch's branch is what scopes its timetable, room and enrolments. Batch-only moves therefore stay allowed across branches. What must never happen is the reverse — batches stranded when their course leaves — and that is already refused: a course with batches cannot be moved unless the batches move with it (`platform.branch.batches_require_course_move`).
 - The dependant checks run inside that transaction after `FOR UPDATE` locks on the record and its batches. An insert into `enrollments` takes a KEY SHARE lock on those rows and therefore waits behind the move, so a cohort cannot acquire its first student between the guard and the write.
+
+---
+
+## ADR-019: Safepay as the one live payment provider
+
+**Status:** Accepted (2026-12-03)
+
+**Context:** Phase 4 cannot be exited until an invoice can be settled online (FR-FIN-06), and ADR-013 deliberately left the provider open behind an adapter contract. Merchant KYC is the longest external lead time in the project, so the choice and the onboarding packet have to exist before the rest of Phase 4 finishes — otherwise the exit criteria wait on an account nobody applied for.
+
+Three candidates were considered. **Safepay** publishes its pricing, issues sandbox keys on self-signup, and signs webhooks with an HMAC over the raw body. **PayFast (Pakistan)** onboards in 3–4 working days but its hosted-checkout IPN is an unsigned form post to the merchant's `CHECKOUT_URL`; accepting it as a payment instruction needs a second, outbound status call, which the current contract (verify a signature, parse a body) does not model. **JazzCash/Easypaisa direct** sign their callbacks (`pp_SecureHash`) but require a bank account and per-wallet onboarding, and cover wallets only rather than cards plus wallets.
+
+**Decision:** Safepay is the single live provider. `SafepayGateway` implements `PaymentGateway` (name, `verifySignature`, `parseCallback`), is selected only by `PAYMENT_GATEWAY_DRIVER=safepay`, and is bound in `AppServiceProvider` next to the fake adapter. Callbacks are verified as `sha256=<hex>` HMAC-SHA256 over `<X-SFPY-TIMESTAMP>.<raw body>`, with the secret as issued and base64-decoded, plus the legacy body-only scheme; a timestamp older than the tolerance (300 s) is refused. Amounts arrive in PKR and are converted to paisa on the digits, never by float multiplication. The invoice is matched on `data.metadata.order_id`, falling back to `data.reference`; `data.tracker` is the idempotency key.
+
+**Alternatives:** PayFast (rejected: unsigned IPN forces an outbound confirmation the contract does not have, and a provider-specific status call inside signature verification would be untestable); a direct wallet integration (rejected: wallets only, longer onboarding, and one gateway already covers cards, wallets and Raast); Stripe/PayPal (rejected: no local merchant onboarding for a Pakistani institute).
+
+**Reason:** It satisfies ADR-013's "verified callback, never trust client state" rule with a documented signature scheme, can be integrated in the sandbox today, and charges per transaction rather than a setup fee.
+
+**Consequences:**
+- Signup is digital: NTN, CNIC of the signatory, a bank account in the institute's name, and a utility bill as proof of address. Sandbox credentials arrive on signup; production approval is the external delay and is tracked as the Phase 4 lead item.
+- The adapter is proven against fixture payloads in `SafepayGatewayTest`; it is **not** proven against a live delivery until the sandbox secret is in place. The first sandbox webhook must be checked against the stored `webhook_events` row before `PAYMENT_GATEWAY_DRIVER` changes in production.
+- Checkout initiation (create tracker → session URL) is not part of this slice; the portal action that redirects a student lands with the student portal, and needs the API keys the sandbox already has.
+- The webhook secret is per environment. A sandbox secret in production would accept sandbox callbacks, so the secret is a deploy-time variable, never a default.
+- Refunds stay manual (started in the dashboard) until the gateway refund API is wrapped; the IMS refund flow records the approved refund offline as it does today.
+- Reconciliation still compares settlement reports by hand until the daily variance job lands.

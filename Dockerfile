@@ -16,36 +16,19 @@ COPY docker/php/php.ini /usr/local/etc/php/conf.d/zz-app.ini
 
 WORKDIR /var/www/html
 
-# ---------- vendor: install PHP dependencies ----------
-FROM php-base AS vendor
-
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-COPY composer.json composer.lock ./
-
-RUN --mount=type=cache,target=/tmp/composer-cache \
-    COMPOSER_CACHE_DIR=/tmp/composer-cache \
-    composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
-
-COPY . .
-RUN composer dump-autoload --optimize --no-dev --no-interaction
-
-# ---------- assets: build the front end ----------
-FROM node:22-alpine AS assets
-
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
-COPY . .
-RUN npm run build
-
 # ---------- runtime ----------
 FROM php-base AS runtime
 
 RUN addgroup -g 1000 app && adduser -u 1000 -G app -D app
 
-COPY --from=vendor --chown=app:app /var/www/html /var/www/html
-COPY --from=assets --chown=app:app /app/public/build /var/www/html/public/build
-
+# No application code is copied into the image. `docker-compose.yml` bind-mounts
+# the checkout over /var/www/html, so the container runs exactly the files that
+# are being edited and tested. The image used to `COPY` the tree instead, which
+# produced a second, hand-synced copy: it was frozen at build time, `.dockerignore`
+# left directories such as `bin/` and `tests/` out of it, and so the code being
+# verified and the code answering requests could differ. The vendor stage and the
+# Vite build stage went with it — `vendor/` and `public/build/` now come from the
+# mounted checkout, which is what the test runs use as well.
 RUN mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cache \
     && chown -R app:app storage bootstrap/cache
 

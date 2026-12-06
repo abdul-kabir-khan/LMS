@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 use App\Modules\Admissions\Jobs\ExpireOffers;
 use App\Modules\Admissions\Jobs\PurgeRejectedApplicants;
+use App\Modules\Finance\Services\FeeReminders;
+use App\Modules\Finance\Support\InstallmentAging;
+use App\Modules\Finance\Support\LedgerReconciliation;
 use App\Modules\Learning\Jobs\ProcessOutboxJob;
 use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\DeadJobReport;
 use App\Modules\Platform\Support\SchedulerHeartbeat;
+use App\Support\Money;
+use Carbon\Carbon;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -87,6 +92,139 @@ Schedule::command('outbox:dead-report')
 Schedule::command('model:prune', ['--model' => [Outbox::class]])
     ->daily()
     ->name('prune outbox');
+
+// The ageing report reads the installment schedule, not the invoice's final due
+// date: an invoice due in three weeks can already be 45 days late on its first
+// installment. Output is per bucket, and `--json` is for whatever prints it.
+Artisan::command('finance:aging {--branch=} {--as-of=} {--json}', function (): int {
+    $asOf = $this->option('as-of') !== null && $this->option('as-of') !== ''
+        ? Carbon::parse((string) $this->option('as-of'))
+        : now();
+
+    $branch = $this->option('branch') !== null && $this->option('branch') !== ''
+        ? (int) $this->option('branch')
+        : null;
+
+    $report = InstallmentAging::forBranch($branch, $asOf);
+
+    if ($this->option('json')) {
+        $this->line((string) json_encode([
+            'as_of' => $asOf->toDateString(),
+            'branch_id' => $branch,
+            ...$report,
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+        return 0;
+    }
+
+    $this->table(
+        [__('finance.aging.bucket'), __('finance.aging.count'), __('finance.aging.amount')],
+        array_map(fn (string $key): array => [
+            __('finance.aging.'.$key),
+            (string) $report['buckets'][$key]['count'],
+            Money::fromPaisa($report['buckets'][$key]['amount_paisa'])->format(),
+        ], array_keys(InstallmentAging::BUCKETS)),
+    );
+
+    $this->line(sprintf(
+        '%d unpaid installment(s), %s outstanding as of %s.',
+        $report['total']['count'],
+        Money::fromPaisa($report['total']['amount_paisa'])->format(),
+        $asOf->toDateString(),
+    ));
+
+    return 0;
+})->purpose('Report outstanding fees by how many days late each installment is.');
+
+// Each installment is reminded once (`reminded_at`), so a second run is silent
+// rather than a duplicate email. `--dry-run` reports what would be sent.
+Artisan::command('finance:remind {--days=7} {--as-of=} {--dry-run}', function (): int {
+    $asOf = $this->option('as-of') !== null && $this->option('as-of') !== ''
+        ? Carbon::parse((string) $this->option('as-of'))
+        : now();
+
+    $result = app(FeeReminders::class)->send(
+        max(0, (int) $this->option('days')),
+        (bool) $this->option('dry-run'),
+        $asOf,
+    );
+
+    $this->line(sprintf(
+        '%s %d reminder(s) for %d installment(s), %s outstanding.',
+        $this->option('dry-run') ? 'Would send' : 'Sent',
+        $result['students'],
+        $result['installments'],
+        Money::fromPaisa($result['amount_paisa'])->format(),
+    ));
+
+    if ($result['skipped'] > 0) {
+        $this->warn(sprintf('%d installment(s) skipped: the student has no email address.', $result['skipped']));
+    }
+
+    return 0;
+})->purpose('Email fee reminders for due and overdue installments, once per installment.');
+
+// Phase 4 exit criterion: the ledger must reconcile to recorded payments minus
+// approved refunds for any date range / branch. A non-zero variance means a
+// payment was recorded without its ledger entry (or a refund was approved
+// without posting the reversal) and is surfaced here instead of in audit.
+Artisan::command('finance:reconcile {--branch=} {--from=} {--to=} {--json}', function (): int {
+    $branchId = $this->option('branch') !== null && $this->option('branch') !== ''
+        ? (string) $this->option('branch')
+        : null;
+
+    $from = $this->option('from') !== null && $this->option('from') !== ''
+        ? Carbon::parse((string) $this->option('from'))
+        : now()->startOfMonth();
+
+    $to = $this->option('to') !== null && $this->option('to') !== ''
+        ? Carbon::parse((string) $this->option('to'))
+        : now();
+
+    $report = LedgerReconciliation::reconcile($branchId, $from, $to);
+
+    if ($this->option('json')) {
+        $this->line((string) json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+        return $report['any_variance'] ? 1 : 0;
+    }
+
+    $this->table(
+        ['Account', 'Ledger credit', 'Source credit', 'Credit var', 'Ledger debit', 'Source debit', 'Debit var'],
+        array_map(fn (array $v): array => [
+            $v['account'],
+            Money::fromPaisa($v['ledger_credit_paisa'])->format(),
+            Money::fromPaisa($v['source_credit_paisa'])->format(),
+            Money::fromPaisa($v['credit_variance_paisa'])->format(),
+            Money::fromPaisa($v['ledger_debit_paisa'])->format(),
+            Money::fromPaisa($v['source_debit_paisa'])->format(),
+            Money::fromPaisa($v['debit_variance_paisa'])->format(),
+        ], $report['variances']),
+    );
+
+    if ($report['variances'] === []) {
+        $this->info(sprintf(
+            'Ledger reconciles for %s to %s%s.',
+            $report['as_of'],
+            $report['to'],
+            $branchId !== null ? ' (branch '.$branchId.')' : '',
+        ));
+    } else {
+        $this->warn(sprintf(
+            '%d account(s) with variance for %s to %s%s.',
+            count($report['variances']),
+            $report['as_of'],
+            $report['to'],
+            $branchId !== null ? ' (branch '.$branchId.')' : '',
+        ));
+    }
+
+    return $report['any_variance'] ? 1 : 0;
+})->purpose('Reconcile ledger totals against payments/refunds and report any variance.');
+
+Schedule::command('finance:reconcile')
+    ->daily()
+    ->name('reconcile ledger');
 
 // PHASE 8: Retention and purge jobs (follow-up 12)
 // Purge rejected applicant data after 2 years per DATA_MODEL.md §2

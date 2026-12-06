@@ -1,0 +1,41 @@
+#!/usr/bin/env sh
+#
+# Run the PHPUnit suite against Postgres instead of the sqlite that phpunit.xml
+# forces.
+#
+#   bin/test-postgres                       # whole suite
+#   bin/test-postgres --filter=RefundTest   # one class, for a quicker loop
+#
+# sqlite cannot see driver behaviour that matters in production: Postgres hands
+# SUM() back as a numeric string, enforces `enum` columns as CHECK constraints,
+# compares LIKE case-sensitively and does its own date/interval arithmetic.
+#
+# The database is ims_test, never the dev database: RefreshDatabase runs
+# `migrate:fresh`. Override it with TEST_DATABASE. Connection settings come from
+# the DB_* environment variables (Compose exports them inside the app container);
+# DB_HOST defaults to 127.0.0.1 in phpunit.pgsql.xml.
+#
+# Needs a PHP environment with the dev dependencies installed — the same one that
+# runs `vendor/bin/phpunit`.
+#
+# Plain POSIX sh on purpose: the app image only ships busybox (no bash), so this
+# has to run there unchanged as well as in a host checkout or CI.
+
+set -eu
+
+cd "$(dirname "$0")/.."
+
+database="${TEST_DATABASE:-ims_test}"
+
+# The Compose stack is the Postgres this project runs on locally, so create the
+# empty test database there when it is up. The postgres service holds its own
+# credentials, so none are duplicated here.
+if command -v docker >/dev/null 2>&1 \
+    && docker compose ps --status running --format '{{.Service}}' 2>/dev/null | grep -qx postgres; then
+    docker compose exec -T postgres sh -c \
+        "psql -U \"\$POSTGRES_USER\" -d postgres -tAc \"select 1 from pg_database where datname = '$database'\"" \
+        | grep -q 1 \
+        || docker compose exec -T postgres sh -c "createdb -U \"\$POSTGRES_USER\" '$database'"
+fi
+
+exec ./vendor/bin/phpunit -c phpunit.pgsql.xml "$@"

@@ -18,14 +18,12 @@ use Illuminate\Validation\ValidationException;
  *  - generation is idempotent, so re-running it never duplicates a sequence;
  *  - an instructor is never double-booked (FR-ACA-02). A conflict rejects the
  *    whole run rather than leaving half a timetable behind.
+ *  - a room is never double-booked (Phase 2.1 follow-up). A clash rejects the
+ *    whole run.
  */
 final class SessionScheduler
 {
-    /**
-     * @return int number of sessions created
-     *
-     * @throws ValidationException when the instructor already teaches in that slot
-     */
+    /** @return int number of sessions created */
     public function generateWeekly(
         Batch $batch,
         CarbonInterface $firstDate,
@@ -52,6 +50,7 @@ final class SessionScheduler
                 $end = $start->addMinutes($duration);
 
                 $this->assertInstructorIsFree($batch, $start, $end);
+                $this->assertRoomIsFree($batch, $start, $end);
 
                 TimetableSession::query()->create([
                     'batch_id' => $batch->id,
@@ -94,6 +93,32 @@ final class SessionScheduler
             throw ValidationException::withMessages([
                 'start_time' => __('academics.session.instructor_conflict', [
                     'date' => $start->toDateString(),
+                    'time' => $start->format('H:i'),
+                ]),
+            ]);
+        }
+    }
+
+    private function assertRoomIsFree(Batch $batch, CarbonInterface $start, CarbonInterface $end): void
+    {
+        $room = $batch->room;
+
+        if (blank($room)) {
+            return;
+        }
+
+        $overlap = TimetableSession::query()
+            ->where('room', $room)
+            ->whereDate('date', $start->toDateString())
+            ->where('starts_at', '<', $end->format('H:i:s'))
+            ->where('ends_at', '>', $start->format('H:i:s'))
+            ->exists();
+
+        if ($overlap) {
+            throw ValidationException::withMessages([
+                'start_time' => __('academics.session.room_conflict', [
+                    'date' => $start->toDateString(),
+                    'room' => $room,
                     'time' => $start->format('H:i'),
                 ]),
             ]);

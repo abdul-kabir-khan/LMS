@@ -6,6 +6,7 @@ namespace App\Modules\Finance\Models;
 
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Models\FeeStructure;
+use App\Modules\Finance\Support\InstallmentSchedule;
 use App\Modules\Platform\Concerns\BelongsToBranch;
 use App\Support\Money;
 use Database\Factories\Modules\Finance\Models\FeeAssignmentFactory;
@@ -86,6 +87,37 @@ class FeeAssignment extends Model
     public function hasDiscount(): bool
     {
         return $this->discount_paisa > 0;
+    }
+
+    /**
+     * How many installments the agreed plan splits the payable into.
+     *
+     * The plan is persisted on the assignment when the invoice is issued, so a
+     * later regeneration reproduces the same schedule instead of inventing a new
+     * one from the current default.
+     */
+    public function installmentCount(): int
+    {
+        $count = (int) ($this->plan['installments'] ?? 1);
+
+        return $count > 0 ? $count : 1;
+    }
+
+    public function intervalDays(): int
+    {
+        $days = (int) ($this->plan['interval_days'] ?? InstallmentSchedule::DEFAULT_INTERVAL_DAYS);
+
+        return $days > 0 ? $days : InstallmentSchedule::DEFAULT_INTERVAL_DAYS;
+    }
+
+    /** The plan json for a chosen schedule, keeping the plan key that names it. */
+    public function planWith(int $installmentCount, int $intervalDays = InstallmentSchedule::DEFAULT_INTERVAL_DAYS): array
+    {
+        return array_merge($this->plan ?? [], [
+            'key' => $this->plan['key'] ?? 'full',
+            'installments' => $installmentCount,
+            'interval_days' => $intervalDays,
+        ]);
     }
 
     public static function newFactory(): FeeAssignmentFactory

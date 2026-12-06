@@ -50,8 +50,13 @@ x-app: &app
     AWS_ENDPOINT: http://minio:9000
     AWS_USE_PATH_STYLE_ENDPOINT: 'true'
   volumes:
-    - ./storage:/var/www/html/storage
-    - ./public/build:/var/www/html/public/build
+    # The checkout *is* the application. The image no longer carries a copy of
+    # the code, so what php-fpm executes (and what `docker compose exec` sees) is
+    # the tree that is edited and tested. Restarting the container is then enough
+    # to trust that a served page reflects the file on disk; `storage/` and
+    # `public/build/` used to be mounted separately and are covered by this one
+    # mount, so they are not listed again.
+    - .:/var/www/html
   depends_on:
     postgres:
       condition: service_healthy

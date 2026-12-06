@@ -6,6 +6,7 @@ namespace App\Modules\Finance\Models;
 
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Enums\RefundStatus;
 use App\Modules\Platform\Concerns\BelongsToBranch;
 use App\Modules\Platform\Models\Branch;
 use App\Support\Money;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
@@ -86,6 +88,32 @@ class Invoice extends Model
         return $this->hasMany(Payment::class);
     }
 
+    /**
+     * Refunds recorded against this invoice's payments.
+     *
+     * A refund belongs to a payment, not to an invoice, so this goes through
+     * `payments`: declaring it as `hasMany(Refund::class, 'payment_id')` matched
+     * `refunds.payment_id` against the *invoice* id, which only works while the
+     * two id sequences happen to line up.
+     *
+     * @return HasManyThrough<Refund, Payment, $this>
+     */
+    public function refunds(): HasManyThrough
+    {
+        return $this->hasManyThrough(Refund::class, Payment::class);
+    }
+
+    /** @return HasMany<Installment, $this> */
+    public function installments(): HasMany
+    {
+        return $this->hasMany(Installment::class)->orderBy('sequence');
+    }
+
+    public function nextDueInstallment(): ?Installment
+    {
+        return $this->installments->first(fn (Installment $installment): bool => ! $installment->isPaid());
+    }
+
     public function total(): Money
     {
         return Money::fromPaisa($this->amount_paisa);
@@ -112,13 +140,22 @@ class Invoice extends Model
      * Tables load this with `withSum('payments', 'amount_paisa')`; when that
      * aggregate is on the row it is read instead of a query per invoice.
      */
+    public function refundsSumPaisa(): int
+    {
+        // Through the payments join both tables carry `amount_paisa`, so the
+        // column has to say which one it means.
+        return (int) $this->refunds()
+            ->where('refunds.status', RefundStatus::Approved)
+            ->sum('refunds.amount_paisa');
+    }
+
     public function paidPaisa(): int
     {
         if (array_key_exists('payments_sum_amount_paisa', $this->attributes)) {
-            return (int) $this->attributes['payments_sum_amount_paisa'];
+            return (int) $this->attributes['payments_sum_amount_paisa'] - $this->refundsSumPaisa();
         }
 
-        return (int) $this->payments()->sum('amount_paisa');
+        return (int) $this->payments()->sum('amount_paisa') - $this->refundsSumPaisa();
     }
 
     public function isIssued(): bool

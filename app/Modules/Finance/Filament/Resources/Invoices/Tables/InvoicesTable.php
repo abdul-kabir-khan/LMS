@@ -7,6 +7,7 @@ namespace App\Modules\Finance\Filament\Resources\Invoices\Tables;
 use App\Modules\Finance\Actions\RecordPaymentAction;
 use App\Modules\Finance\Enums\InvoiceStatus;
 use App\Modules\Finance\Enums\PaymentMethod;
+use App\Modules\Finance\Models\Installment;
 use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Services\FinanceService;
@@ -78,6 +79,20 @@ class InvoicesTable
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
 
+                // The invoice's due date is the final installment's date, so staff
+                // need the next collection separately.
+                TextColumn::make('next_due')
+                    ->label(__('finance.invoice.next_due'))
+                    ->state(function (Invoice $record): string {
+                        $next = $record->nextDueInstallment();
+
+                        if (! $next instanceof Installment) {
+                            return '—';
+                        }
+
+                        return $next->due_date->toDateString().' · '.$next->outstanding()->format();
+                    }),
+
                 TextColumn::make('branch.name')
                     ->label(__('platform.branch.label'))
                     ->toggleable(isToggledHiddenByDefault: true),
@@ -92,6 +107,7 @@ class InvoicesTable
                 EditAction::make()
                     ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Issued),
                 self::recordPaymentAction(),
+                self::requestRefundAction(),
                 self::issueReceiptAction(),
                 self::voidAction(),
             ])
@@ -146,6 +162,66 @@ class InvoicesTable
                     Notification::make()
                         ->success()
                         ->title(__('finance.payment.recorded', ['amount' => $payment->amount()->format()]))
+                        ->send();
+                } catch (\Throwable $exception) {
+                    Notification::make()
+                        ->danger()
+                        ->title($exception->getMessage())
+                        ->send();
+                }
+            });
+    }
+
+    /**
+     * Request a refund on one of the invoice's payments (FR-FIN-08).
+     *
+     * The refund names a payment, never the invoice as a whole: an instalment
+     * invoice has several, and the credit note must say which one came back. The
+     * request itself posts nothing — a second person approves it on the refunds
+     * page.
+     */
+    private static function requestRefundAction(): Action
+    {
+        return Action::make('requestRefund')
+            ->label(__('finance.refund.request'))
+            ->icon('heroicon-o-arrow-uturn-left')
+            ->visible(fn (Invoice $record): bool => $record->status === InvoiceStatus::Paid
+                && $record->payments()->exists()
+                && auth()->user()?->can('finance.refund.request') === true)
+            ->form(fn (Invoice $record): array => [
+                Select::make('payment_id')
+                    ->label(__('finance.refund.payment'))
+                    ->options(fn (): array => $record->payments()->get()
+                        ->mapWithKeys(fn (Payment $payment): array => [
+                            $payment->id => $payment->reference.' · '.$payment->amount()->format(),
+                        ])->all())
+                    ->required(),
+
+                TextInput::make('amount_rupees')
+                    ->label(__('finance.refund.amount'))
+                    ->numeric()
+                    ->required()
+                    ->helperText(__('finance.refund.amount_hint', ['amount' => $record->paid()->format()])),
+
+                TextInput::make('reason')
+                    ->label(__('finance.refund.reason'))
+                    ->required()
+                    ->maxLength(255),
+            ])
+            ->action(function (array $data, Invoice $record): void {
+                try {
+                    $payment = $record->payments()->findOrFail($data['payment_id']);
+
+                    $refund = app(FinanceService::class)->requestRefund(
+                        $payment,
+                        Money::fromRupees((string) $data['amount_rupees'])->toPaisa(),
+                        (string) $data['reason'],
+                        auth()->user() ?? throw new \RuntimeException('No authenticated actor.'),
+                    );
+
+                    Notification::make()
+                        ->success()
+                        ->title(__('finance.refund.requested', ['amount' => $refund->amount()->format()]))
                         ->send();
                 } catch (\Throwable $exception) {
                     Notification::make()

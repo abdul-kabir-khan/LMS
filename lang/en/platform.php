@@ -50,6 +50,17 @@ return [
         'users_count' => 'Users',
     ],
 
+    'integration_issues' => [
+        'dead_tab' => 'Dead jobs',
+        'dismissed_tab' => 'Dismissed',
+        'dead_for' => 'Dead for',
+        'dismissed_for' => 'Dismissed for',
+        'empty_dead' => 'No dead jobs need attention.',
+        'empty_dismissed' => 'No job has been dismissed.',
+        'dismissed_count' => ':count dismissed job(s).',
+        'retention' => 'Dismissed rows are kept for :days days after they were queued, then deleted.',
+    ],
+
     'user' => [
         'label' => 'User',
         'plural' => 'Users',

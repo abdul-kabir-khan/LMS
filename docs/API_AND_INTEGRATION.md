@@ -205,7 +205,7 @@ Rules:
 
 | Provider | Endpoint | Verification |
 |---|---|---|
-| Payment gateway | `/api/webhooks/payment` | HMAC signature header + amount/currency check |
+| Payment gateway — Safepay (live, ADR-019) / fake (dev) | `/api/webhooks/payment` | HMAC-SHA256 signature header + timestamp freshness + amount/currency check |
 
 Requirements for all inbound webhooks:
 - CSRF exempt, but signature-verified before any parsing side effect.

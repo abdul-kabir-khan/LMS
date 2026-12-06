@@ -222,7 +222,7 @@ jobs:
       # controls. These catch Postgres‑specific JSON handling, numeric‑string SUM
       # return types, and case‑sensitive enum constraints that sqlite cannot.
       - name: Outbox test suites against Postgres
-        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='OutboxBranchBackfillTest|IntegrationIssuesScreenTest|AuditLogViewerTest|DeadJobReportTest' --fail-on-skipped
+        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='OutboxBranchBackfillTest|IntegrationIssuesScreenTest|OutboxActionAuditTest|AuditLogViewerTest|DeadJobReportTest' --fail-on-skipped
         env:
           DB_HOST: 127.0.0.1
           DB_PORT: 5432

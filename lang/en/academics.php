@@ -245,6 +245,7 @@ return [
         'generated' => '{1} :count session created|[2,*] :count sessions created',
         'none_created' => 'No sessions were created; the timetable is already complete.',
         'instructor_conflict' => 'The instructor already teaches a session at :time on :date.',
+        'room_conflict' => 'The room :room is already booked at :time on :date.',
         'overlap' => 'This session overlaps another session of the same instructor.',
     ],
 

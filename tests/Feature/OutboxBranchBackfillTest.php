@@ -130,7 +130,7 @@ final class OutboxBranchBackfillTest extends TestCase
         $this->assertSame(
             0,
             DB::table('outbox')->whereNull('branch_id')->count(),
-            'Rows after the chunk boundary must be placed too.'
+            'Rows after the chunk boundary must be placed too.',
         );
         $this->assertSame(5000, DB::table('outbox')->where('branch_id', $firstBranch->id)->count());
         $this->assertSame(2, DB::table('outbox')->where('branch_id', $secondBranch->id)->count());

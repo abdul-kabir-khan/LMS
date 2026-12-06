@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+|--------------------------------------------------------------------------
+| Learning / LMS module strings
+|--------------------------------------------------------------------------
+*/
+
+return [
+    'mapping' => [
+        'branch_not_own' => 'A mapping can only be claimed for your own branch.',
+        'course_not_in_branch' => 'That fee structure prices a course in another branch, so it cannot be mapped here.',
+
+        // Claim validation.
+        'branch_required' => 'Branch is required',
+        'branch_not_found' => 'Selected branch does not exist',
+        'fee_structure_not_found' => 'Selected fee structure does not exist',
+
+        // Column headers and the matching detail labels.
+        'branch' => 'Branch',
+        'moodle_course' => 'Moodle course',
+        'fee_structure' => 'Fee structure',
+        'sync_status' => 'Sync status',
+        'last_sync' => 'Last sync',
+        'actions' => 'Actions',
+        'edit' => 'Edit',
+
+        // Index.
+        'index_title' => 'Moodle course mappings',
+        'new' => 'New mapping',
+        'empty' => 'No course mappings yet.',
+
+        // Create.
+        'create_title' => 'New Moodle course mapping',
+        'branch_id' => 'Branch ID',
+        'moodle_course_id' => 'Moodle course ID',
+        'moodle_category_code' => 'Moodle category code',
+        'fee_structure_id' => 'Fee structure ID',
+        'claim' => 'Claim mapping',
+        'claimed' => 'Course mapping claimed successfully.',
+
+        // Edit.
+        'edit_title' => 'Course mapping :course',
+        'reason' => 'Reason (when failed)',
+        'update_status' => 'Update status',
+        'status_updated' => 'Sync status updated.',
+    ],
+];

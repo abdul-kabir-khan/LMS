@@ -28,6 +28,7 @@ final class CreateInvoicingForEnrollmentAction
         bool $issue = true,
         ?CarbonInterface $issuedAt = null,
         ?CarbonInterface $dueDate = null,
+        ?int $installments = null,
     ): Invoice {
         $assignment = $this->finance->assignFeeFor($enrollment);
 
@@ -40,6 +41,7 @@ final class CreateInvoicingForEnrollmentAction
                 $issuedAt,
                 $dueDate,
                 $assignment->plan['key'] ?? 'full',
+                $installments,
             );
         } else {
             $invoice = $this->finance->generateInvoice(
@@ -47,6 +49,8 @@ final class CreateInvoicingForEnrollmentAction
                 $issue,
                 $issuedAt,
                 $dueDate,
+                'full',
+                $installments,
             );
         }
 

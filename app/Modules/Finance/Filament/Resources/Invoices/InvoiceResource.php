@@ -6,6 +6,7 @@ namespace App\Modules\Finance\Filament\Resources\Invoices;
 
 use App\Modules\Finance\Filament\Resources\Invoices\Pages\EditInvoice;
 use App\Modules\Finance\Filament\Resources\Invoices\Pages\ListInvoices;
+use App\Modules\Finance\Filament\Resources\Invoices\RelationManagers\InstallmentsRelationManager;
 use App\Modules\Finance\Filament\Resources\Invoices\Schemas\InvoiceForm;
 use App\Modules\Finance\Filament\Resources\Invoices\Tables\InvoicesTable;
 use App\Modules\Finance\Models\Invoice;
@@ -49,7 +50,8 @@ class InvoiceResource extends Resource
         // page rather than one per invoice.
         $query = parent::getEloquentQuery()
             ->withSum('payments', 'amount_paisa')
-            ->with(['enrollment.student', 'branch']);
+            // The next-due column reads the schedule, one query per page.
+            ->with(['enrollment.student', 'branch', 'installments']);
 
         $branchId = app(BranchContext::class)->id();
         $isSuperAdmin = auth()->user()?->isSuperAdmin() ?? false;
@@ -74,7 +76,9 @@ class InvoiceResource extends Resource
     /** @return array<int, mixed> */
     public static function getRelations(): array
     {
-        return [];
+        return [
+            InstallmentsRelationManager::class,
+        ];
     }
 
     /** @return array<string, mixed> */

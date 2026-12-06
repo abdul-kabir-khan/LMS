@@ -88,6 +88,15 @@ class AdminPanelProvider extends PanelProvider
                 in: app_path('Modules/Platform/Filament/Pages'),
                 for: 'App\\Modules\\Platform\\Filament\\Pages',
             )
+            /*
+             * Module pages have to be discovered per module. Only Platform pages
+             * were registered, so a page shipped by another module (the Finance
+             * report) existed, had a class and a view, and still answered 404.
+             */
+            ->discoverPages(
+                in: app_path('Modules/Finance/Filament/Pages'),
+                for: 'App\\Modules\\Finance\\Filament\\Pages',
+            )
             ->pages([
                 Dashboard::class,
             ])

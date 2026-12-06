@@ -13,11 +13,15 @@ use App\Modules\Admissions\Http\Controllers\ApplicationDocumentDownloadControlle
 use App\Modules\Admissions\Http\Controllers\SendEmailVerificationController;
 use App\Modules\Admissions\Http\Controllers\VerifyEmailController;
 use App\Modules\Finance\Http\Controllers\ReceiptDownloadController;
+use App\Modules\Learning\Http\Controllers\LearningController;
 use App\Modules\Platform\Http\Controllers\AuditLogController;
+use App\Modules\Platform\Http\Controllers\EnquiryController;
 use App\Modules\Platform\Http\Controllers\HealthController;
 use App\Modules\Platform\Http\Controllers\IntegrationIssuesController;
 use App\Modules\Platform\Http\Controllers\OutboxDeadHealthController;
+use App\Modules\Platform\Http\Middleware\SetBranchContext;
 use App\Modules\Students\Http\Controllers\StudentDocumentDownloadController;
+use App\Modules\Students\Http\Controllers\StudentImportController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('home'))->name('home');
@@ -25,6 +29,13 @@ Route::get('/', fn () => view('home'))->name('home');
 // Public catalog: published courses only (ROADMAP Phase 3).
 Route::get('/catalog', [PublicCatalogController::class, 'index'])->name('catalog.index');
 Route::get('/catalog/{slug}', [PublicCatalogController::class, 'show'])->name('catalog.show');
+
+// Contact and FAQ (FR-WEB-05).
+Route::get('/contact', [EnquiryController::class, 'create'])->name('contact.create');
+Route::post('/contact', [EnquiryController::class, 'store'])->name('contact.store');
+
+// FAQ page.
+Route::get('/faq', [EnquiryController::class, 'faq'])->name('faq');
 
 // Applicant accounts (ROADMAP Phase 3). An applicant is a user with the
 // `applicant` role, kept separate from the staff panel because it holds no
@@ -94,13 +105,13 @@ Route::get('/health', HealthController::class)->name('health');
 
 // Audit trail (SECURITY.md §3.2). The permission decides who may read audit
 // rows at all; the controller narrows a branch role to its own branch.
-Route::middleware(['auth', 'can:platform.audit.view'])->group(function (): void {
+Route::middleware(['auth', SetBranchContext::class, 'can:platform.audit.view'])->group(function (): void {
     Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
 });
 // Integration Issues (ROADMAP Phase 5, ADR-008): a `dead` outbox row needs a
 // human. `learning.sync.retry` owns the Moodle sync, so it gates both reading
 // the queue and acting on it.
-Route::middleware(['auth', 'can:learning.sync.retry'])->group(function (): void {
+Route::middleware(['auth', SetBranchContext::class, 'can:learning.sync.retry'])->group(function (): void {
     Route::get('/integration-issues', [IntegrationIssuesController::class, 'index'])->name('integration-issues.index');
 
     // Bulk actions first: a burst of failures should be one click, not fifty.
@@ -119,11 +130,30 @@ Route::middleware(['auth', 'can:learning.sync.retry'])->group(function (): void 
     Route::get('/health/outbox-dead', OutboxDeadHealthController::class)->name('health.outbox-dead');
 });
 
+// Moodle course mappings (ROADMAP Phase 5, ADR-007). `learning.mapping.manage`
+// owns the claim, and `LrnCourseMapping` carries `BelongsToBranch`, so a branch
+// actor's `{mapping}` binding 404s for another branch's row rather than leaking
+// it. The claim itself reads the branch from the context, never the request.
+Route::middleware(['auth', SetBranchContext::class, 'can:learning.mapping.manage'])->group(function (): void {
+    Route::get('/learning/mappings', [LearningController::class, 'index'])->name('learning.mappings.index');
+    Route::get('/learning/mappings/create', [LearningController::class, 'create'])->name('learning.mappings.create');
+    Route::post('/learning/mappings', [LearningController::class, 'store'])->name('learning.mappings.store');
+    Route::get('/learning/mappings/{mapping}/edit', [LearningController::class, 'edit'])->name('learning.mappings.edit');
+
+    // Manual override of a mapping's sync status, used by staff to clear a
+    // mapping whose Moodle course was fixed out of band.
+    Route::patch('/learning/mappings/{mapping}/sync-status', [LearningController::class, 'updateSyncStatus'])->name('learning.mappings.sync-status');
+});
+
 // Student documents are private: the signed, expiring URL *is* the authorisation
 // (DATA_MODEL.md §7 — documents are retained with the student record).
 Route::get('/documents/{document}/download', StudentDocumentDownloadController::class)
     ->middleware('signed')
     ->name('student-documents.download');
+
+// Student bulk import (FR-ADM-10, P2).
+Route::get('/students/import', [StudentImportController::class, 'create'])->name('students.import');
+Route::post('/students/import', [StudentImportController::class, 'store'])->name('students.import.store');
 
 // Application documents are private in the same way: the admissions queue hands
 // its officers expiring signed links, and nothing is publicly reachable.

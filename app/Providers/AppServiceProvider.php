@@ -21,6 +21,7 @@ use App\Modules\Admissions\Models\Application;
 use App\Modules\Admissions\Policies\ApplicationPolicy;
 use App\Modules\Finance\Gateways\FakePaymentGateway;
 use App\Modules\Finance\Gateways\PaymentGateway;
+use App\Modules\Finance\Gateways\SafepayGateway;
 use App\Modules\Finance\Models\Discount;
 use App\Modules\Finance\Models\FeeAssignment;
 use App\Modules\Finance\Models\Invoice;
@@ -30,10 +31,16 @@ use App\Modules\Finance\Models\Receipt;
 use App\Modules\Finance\Policies\DiscountPolicy;
 use App\Modules\Finance\Policies\InvoicePolicy;
 use App\Modules\Finance\Policies\ReceiptPolicy;
+use App\Modules\Learning\Moodle\HttpMoodleWebService;
+use App\Modules\Learning\Moodle\MoodleWebService;
+use App\Modules\Learning\Observers\EnrollmentMoodleObserver;
+use App\Modules\Learning\Observers\StudentMoodleObserver;
 use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Observers\AuditObserver;
 use App\Modules\Platform\Policies\BranchPolicy;
+use App\Modules\Platform\Policies\OutboxPolicy;
 use App\Modules\Platform\Policies\UserPolicy;
 use App\Modules\Platform\Services\Settings;
 use App\Modules\Platform\Support\BranchContext;
@@ -65,9 +72,17 @@ class AppServiceProvider extends ServiceProvider
 
             return match ($driver) {
                 'fake' => new FakePaymentGateway((string) config('finance.gateway.fake.secret')),
+                'safepay' => new SafepayGateway(
+                    (string) config('finance.gateway.safepay.webhook_secret'),
+                    (int) config('finance.gateway.safepay.tolerance_seconds'),
+                ),
                 default => throw new \RuntimeException("Unsupported payment gateway driver [{$driver}]."),
             };
         });
+
+        // Moodle is reached through one client (ADR-007), so callers ask for the
+        // interface and never for HTTP.
+        $this->app->bind(MoodleWebService::class, HttpMoodleWebService::class);
     }
 
     public function boot(): void
@@ -78,6 +93,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->registerAuthorization();
         $this->registerAuditObservers();
+        $this->registerMoodleObservers();
         $this->registerRateLimiters();
     }
 
@@ -96,6 +112,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Batch::class, BatchPolicy::class);
         Gate::policy(TimetableSession::class, TimetableSessionPolicy::class);
         Gate::policy(Enrollment::class, EnrollmentPolicy::class);
+        Gate::policy(Outbox::class, OutboxPolicy::class);
         Gate::policy(Student::class, StudentPolicy::class);
         Gate::policy(Guardian::class, GuardianPolicy::class);
         Gate::policy(StudentDocument::class, StudentDocumentPolicy::class);
@@ -144,6 +161,19 @@ class AppServiceProvider extends ServiceProvider
         InvoiceLine::observe($observer);
         Payment::observe($observer);
         Receipt::observe($observer);
+    }
+
+    /**
+     * Moodle access follows the roster (ADR-008).
+     *
+     * The panel writes status columns directly, so these hooks — not a service
+     * call — are what every enrolment and student change passes through. Each
+     * queues an outbox row; nothing here calls Moodle in-request.
+     */
+    private function registerMoodleObservers(): void
+    {
+        Enrollment::observe(EnrollmentMoodleObserver::class);
+        Student::observe(StudentMoodleObserver::class);
     }
 
     /**

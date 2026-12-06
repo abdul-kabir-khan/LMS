@@ -28,6 +28,7 @@ class Receipt extends Model
         'payment_id',
         'branch_id',
         'pdf_file_id',
+        'refund_id',
         'issued_at',
         'emailed_at',
     ];
@@ -51,5 +52,17 @@ class Receipt extends Model
     public function pdfFile(): BelongsTo
     {
         return $this->belongsTo(File::class, 'pdf_file_id');
+    }
+
+    /** @return BelongsTo<Refund, $this> */
+    public function refund(): BelongsTo
+    {
+        return $this->belongsTo(Refund::class, 'refund_id');
+    }
+
+    /** A credit receipt is issued for a refund rather than a payment. */
+    public function isCredit(): bool
+    {
+        return $this->refund_id !== null;
     }
 }

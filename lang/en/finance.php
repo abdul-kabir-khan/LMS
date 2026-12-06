@@ -31,7 +31,11 @@ return [
         'amount_hint' => 'The authoritative total, derived from the fee assignment.',
         'status' => 'Status',
         'issued_at' => 'Issued on',
-        'due_date' => 'Due date',
+        'due_date' => 'Final due date',
+        'next_due' => 'Next due',
+        'installments' => 'Installment plan',
+        'installments_option' => ':count payment|:count payments',
+        'installments_hint' => 'The payable amount is split evenly; any remaining paisa lands on the last installment.',
         'student_no' => 'Student no.',
         'issue' => 'Issue invoice',
         'refresh_list' => 'Refresh list',
@@ -89,6 +93,64 @@ return [
         'outstanding_hint' => 'Outstanding on this invoice: :amount.',
     ],
 
+    'report' => [
+        'title' => 'Ledger Reconciliation',
+        'from' => 'From',
+        'to' => 'To',
+        'all_branches' => 'All branches',
+        'branch' => 'Branch',
+        // A printed figure has to say whose money it is, so the scope is part of
+        // the line rather than a column header further down.
+        'range' => 'Range :from to :to for all branches',
+        'range_branch' => 'Range :from to :to for :branch',
+        'collections' => 'Collected',
+        'refunds' => 'Refunded',
+        'net_revenue' => 'Net revenue',
+        'debit' => 'Debit',
+        'credit' => 'Credit',
+        'variance_detected' => 'Variance detected – ledger does not reconcile with payments and approved refunds.',
+        'ledger_reconciles' => 'Ledger reconciles with payments and approved refunds.',
+        'account' => 'Account',
+        'ledger_credit' => 'Ledger credit',
+        'source_credit' => 'Source credit',
+        'credit_var' => 'Credit variance',
+        'ledger_debit' => 'Ledger debit',
+        'source_debit' => 'Source debit',
+        'debit_var' => 'Debit variance',
+        'no_variances' => 'No variance – ledger reconciles.',
+        'account_labels' => [
+            'fee_revenue' => 'Fee revenue',
+            'refund' => 'Refund',
+            'gateway_fee' => 'Gateway fee',
+        ],
+    ],
+
+    'reconciliation' => [
+        'title' => 'Ledger Reconciliation',
+    ],
+
+    'refund' => [
+        'label' => 'Refund',
+        'plural' => 'Refunds',
+        'invoice' => 'Invoice',
+        'student' => 'Student',
+        'payment' => 'Refunded payment',
+        'amount' => 'Amount (PKR)',
+        'amount_hint' => 'Paid on this invoice: :amount, less any approved refunds.',
+        'reason' => 'Reason',
+        'status' => 'Status',
+        'request' => 'Request refund',
+        'requested' => 'Refund of :amount requested; it needs a second person to approve it.',
+        'requested_by' => 'Requested by',
+        'approved_by' => 'Approved by',
+        'pending' => 'Pending',
+        'processed_at' => 'Processed at',
+        'approve' => 'Approve',
+        'approved' => 'Refund approved',
+        'reject' => 'Reject',
+        'rejected' => 'Refund rejected',
+    ],
+
     'receipt' => [
         'label' => 'Receipt',
         'plural' => 'Receipts',
@@ -106,6 +168,34 @@ return [
         'issued' => 'Receipt issued: :number',
         'download' => 'Download PDF',
         'footer' => 'This is a computer-generated receipt. No signature is required.',
+    ],
+
+    'installment' => [
+        'label' => 'Installment',
+        'plural' => 'Installments',
+        'sequence' => '#',
+        'due_date' => 'Due date',
+        'amount' => 'Amount',
+        'paid' => 'Paid',
+        'outstanding' => 'Outstanding',
+        'status' => 'Status',
+    ],
+
+    'installment_status' => [
+        'pending' => 'Pending',
+        'partial' => 'Partly paid',
+        'paid' => 'Paid',
+    ],
+
+    'aging' => [
+        'bucket' => 'Age',
+        'current' => 'Not yet due',
+        '1-30' => '1–30 days',
+        '31-60' => '31–60 days',
+        '61-90' => '61–90 days',
+        '90+' => 'Over 90 days',
+        'count' => 'Installments',
+        'amount' => 'Outstanding',
     ],
 
     'payment_method' => [

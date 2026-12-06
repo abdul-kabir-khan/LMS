@@ -24,6 +24,9 @@ use InvalidArgumentException;
  *
  * A `dead` row requires staff action from the Integration Issues screen, which
  * either re-queues it or moves it to `dismissed` with the reason and actor kept.
+ * Dismissed rows leave the dead list but stay readable on the same screen
+ * (`?state=dismissed`) until the retention window prunes them, so "why was this
+ * abandoned, and by whom" can still be answered later.
  *
  * A row belongs to the branch of the record it acts on (`branch_id`), and the
  * screen is scoped to it — the payload can name a student. `visibleTo()` is the
@@ -190,6 +193,21 @@ final class Outbox extends Model
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class)->withTrashed();
+    }
+
+    /**
+     * The actor who dismissed the row, for the Dismissed list.
+     *
+     * The reason and the actor are the only record of why the work was
+     * abandoned, so the screen shows both rather than leaving the columns
+     * unreadable. The relation is not scoped: it names a colleague who already
+     * acted inside the reader's branch.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function dismissedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'dismissed_by');
     }
 
     /**

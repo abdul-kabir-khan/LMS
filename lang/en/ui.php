@@ -131,6 +131,14 @@ return [
         '500' => [
             'title' => 'Something went wrong',
             'message' => 'The problem has been logged. Please try again, and contact support if it keeps happening.',
+            'enquiry_sent' => 'Thank you :name, your enquiry has been sent!',
+            'faqs' => 'FAQs',
+            'contact_us' => 'Contact Us',
+            'subject' => 'Subject',
+            'message' => 'Message',
+            'send_enquiry' => 'Send Enquiry',
+            'cancel' => 'Cancel',
+
         ],
         '503' => [
             'title' => 'The platform is temporarily unavailable',
