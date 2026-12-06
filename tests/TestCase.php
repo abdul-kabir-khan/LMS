@@ -7,12 +7,36 @@ namespace Tests;
 use Closure;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Schema;
+use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Arr;
 use Livewire\Features\SupportTesting\Testable;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * PHPUnit's `<php><env>` block writes $_ENV, but Laravel reads $_SERVER
+     * first, so an environment variable exported by the shell wins over
+     * phpunit.xml. The Compose `app` container exports DB_CONNECTION=pgsql and
+     * CACHE_STORE=redis, so a suite started there would ignore the test
+     * configuration and run `migrate:fresh` against the development database.
+     * Mirroring $_ENV onto $_SERVER makes phpunit.xml authoritative wherever the
+     * suite runs.
+     */
+    public function createApplication(): Application
+    {
+        foreach ($_ENV as $key => $value) {
+            if (is_string($key) && is_string($value)) {
+                $_SERVER[$key] = $value;
+            }
+        }
+
+        /** @var Application $app */
+        $app = parent::createApplication();
+
+        return $app;
+    }
+
     /**
      * Filament's fillForm() ends with a Livewire refresh(), which remounts the
      * component and drops the state it just filled in. Fill the schema data
