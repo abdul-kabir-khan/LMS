@@ -109,3 +109,52 @@ That run uses a dedicated `ims_test` database (`TEST_DATABASE` overrides the nam
 ## Next Step
 
 Finish Phase 4 in `docs/ROADMAP.md`: installment scheduling, one live gateway provider (merchant onboarding can start in parallel), and the daily ledger reconciliation job with its variance report. Then the room-clash detection left in Phase 2.1 and the remaining Phase 3 items.
+
+## PHPUnit Environment Configuration
+
+The `phpunit.xml` file uses a dual `<env>/<server>` tag pattern for critical database and cache configuration:
+
+```xml
+<env name="DB_CONNECTION" value="sqlite" force="true"/>
+<server name="DB_CONNECTION" value="sqlite"/>
+<env name="DB_DATABASE" value=":memory:" force="true"/>
+<server name="DB_DATABASE" value=":memory:"/>
+<env name="CACHE_STORE" value="array" force="true"/>
+<server name="CACHE_STORE" value="array"/>
+```
+
+### Why both `<env>` and `<server>` tags?
+
+- **`<env>` tags** write to `$_ENV`, but Laravel's `Env` repository reads `$_SERVER` **first**. If the Docker Compose `app` container exports `DB_CONNECTION=pgsql` and `CACHE_STORE=redis`, those shell-level variables win over phpunit.xml, causing tests to run against the development database and shared cache — with data leaking between tests.
+
+- **`<server>` tags** set `$_SERVER` directly, which is what Laravel's `Env` repository prioritizes. This makes the phpunit.xml configuration authoritative regardless of what the shell or Compose container exports.
+
+Both tag types are present so that:
+1. The `<env>` tags document the intended test configuration for readers.
+2. The `<server>` tags actually enforce it at the PHPUnit/Laravel level.
+3. Removing the `createApplication()` hack from `tests/TestCase.php` is safe because `<server>` tags now handle the `$_SERVER` override at the phpUnit level.
+
+### Removed `createApplication()` hack
+
+The `tests/TestCase.php` previously had a `createApplication()` override that mirrored `$_ENV` entries onto `$_SERVER`. This is no longer needed because the `<server>` tags in `phpunit.xml` set `$_SERVER` directly. The hack was removed in commit `cb63c0f`.
+
+A future developer should **not** re-add the `createApplication()` override without also keeping the `<server>` tags, or vice versa — the two mechanisms serve the same purpose and one should not be used without the other.
+
+## Database Restore
+
+A script to safely reset and re-seed the development PostgreSQL `ims` database from scratch:
+
+```bash
+./database/restore-dev-db.sh
+```
+
+This runs `migrate:fresh --force` then `db:seed --force` using the dev Postgres credentials (`DB_CONNECTION=pgsql`, `DB_HOST=postgres`, `DB_DATABASE=ims`, `DB_USERNAME=ims`, `DB_PASSWORD=secret`). Use it if the env leak pollutes the shared development database.
+
+Restored data includes:
+- 10 roles and 44 permissions (Spatie Laravel-permissions)
+- 1 branch (default from `config:institute.default_branch_code`)
+- 1 super admin user
+- 12 student records with enrollments
+- All other seed data (batches, courses, programs, guardians)
+
+The script is also tracked in `database/restore-dev-db.sh` for version control.
