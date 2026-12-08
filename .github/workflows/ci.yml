@@ -49,6 +49,15 @@ jobs:
       - name: Static analysis (Larastan)
         run: ./vendor/bin/phpstan analyse --no-progress --memory-limit=1G
 
+      # Runs before the suite: if the container/host environment has leaked
+      # DB_CONNECTION=pgsql, DB_DATABASE=ims or CACHE_STORE=redis into the run,
+      # fail here instead of letting RefreshDatabase point at (and wipe) a real
+      # database, or a shared cache leak throttling counters between tests.
+      - name: Guard sqlite test environment
+        run: |
+          php vendor/bin/phpunit -c phpunit.xml --list-suites
+          php vendor/bin/phpunit -c phpunit.xml --filter=GuardDbConnectionTest --fail-on-empty-test-suite
+
       - name: Tests (PHPUnit)
         run: php artisan test
 
