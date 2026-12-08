@@ -148,7 +148,7 @@ Route::middleware(['auth', SetBranchContext::class, 'can:learning.mapping.manage
 // Student documents are private: the signed, expiring URL *is* the authorisation
 // (DATA_MODEL.md §7 — documents are retained with the student record).
 Route::get('/documents/{document}/download', StudentDocumentDownloadController::class)
-    ->middleware('signed')
+    ->middleware(['signed', SetBranchContext::class])
     ->name('student-documents.download');
 
 // Student bulk import (FR-ADM-10, P2).
@@ -158,11 +158,11 @@ Route::post('/students/import', [StudentImportController::class, 'store'])->name
 // Application documents are private in the same way: the admissions queue hands
 // its officers expiring signed links, and nothing is publicly reachable.
 Route::get('/documents/application/{document}/download', ApplicationDocumentDownloadController::class)
-    ->middleware('signed')
+    ->middleware(['signed', SetBranchContext::class])
     ->name('application-documents.download');
 
 // Receipts are private financial documents too: staff receive a short-lived
 // signed link for one, and there is no public URL to guess.
 Route::get('/receipts/{receipt}/download', ReceiptDownloadController::class)
-    ->middleware('signed')
+    ->middleware(['signed', SetBranchContext::class])
     ->name('receipts.download');
