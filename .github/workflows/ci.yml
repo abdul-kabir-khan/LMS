@@ -142,21 +142,6 @@ jobs:
             .env
           php artisan key:generate --ansi
 
-      # MinIO has no health-cmd here because the image carries no curl/wget;
-      # the loop below doubles as the readiness wait. `docker exec` reuses the
-      # service container's own `mc`, so nothing extra is installed on the runner.
-      - name: Create object storage bucket
-        run: |
-          for attempt in $(seq 1 30); do
-            if docker exec ${{ job.services.minio.id }} sh -c \
-              "mc alias set local http://127.0.0.1:9000 imsminio imsminio-secret > /dev/null && mc mb --ignore-existing local/ims-health"; then
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "MinIO never accepted the bucket creation" >&2
-          exit 1
-
       # Migrating is also the only proof the migrations apply to the real dialect:
       # a column constraint change can pass on sqlite and never apply here, because
       # Laravel's enum(...)->change() compiles to SQL Postgres rejects. Apply, roll
@@ -167,29 +152,6 @@ jobs:
           php artisan migrate:fresh --force --ansi
           php artisan migrate:rollback --step=1 --force --ansi
           php artisan migrate --force --ansi
-
-      - name: Exercise /health
-        run: |
-          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/serve.log 2>&1 &
-          for attempt in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8000/health -o /tmp/health.json && break
-            sleep 2
-          done
-
-          if [ ! -s /tmp/health.json ]; then
-            echo "No response from /health" >&2
-            cat /tmp/serve.log >&2
-            exit 1
-          fi
-
-          cat /tmp/health.json
-
-          # Each assertion names the real backend, so a silent fallback to
-          # sqlite, the array cache or the local disk cannot pass.
-          jq -e '.status == "ok"' /tmp/health.json
-          jq -e '.checks.database.ok and .checks.database.detail == "pgsql"' /tmp/health.json
-          jq -e '.checks.redis.ok and .checks.redis.detail == "PONG"' /tmp/health.json
-          jq -e '.checks.storage.ok and .checks.storage.detail == "s3"' /tmp/health.json
 
       # The suite's RefreshDatabase runs `migrate:fresh`, so it gets its own empty
       # database rather than the `ims` one /health just proved migrated.
@@ -234,6 +196,53 @@ jobs:
           DB_PORT: 5432
           DB_USERNAME: ims
           DB_PASSWORD: secret
+
+      # MinIO has no health-cmd here because the image carries no curl/wget;
+      # the loop below doubles as the readiness wait. `docker exec` reuses the
+      # service container's own `mc`, so nothing extra is installed on the runner.
+      #
+      # This runs after the database steps on purpose: /health needs the bucket,
+      # but the dialect tests do not, and a storage hiccup must not skip them.
+      # The last attempt's output is kept, so a failure here says why.
+      - name: Create object storage bucket
+        run: |
+          set -o pipefail
+          for attempt in $(seq 1 30); do
+            if docker exec \
+              ${{ job.services.minio.id }} sh -c \
+              "mc alias set local http://127.0.0.1:9000 imsminio imsminio-secret && mc mb --ignore-existing local/ims-health" \
+              2>&1 | tee /tmp/minio-bucket.log; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "MinIO never accepted the bucket creation; last output:" >&2
+          cat /tmp/minio-bucket.log >&2 || true
+          exit 1
+
+      # Last, because it is the only step that needs all three services at once.
+      - name: Exercise /health
+        run: |
+          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/serve.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health -o /tmp/health.json && break
+            sleep 2
+          done
+
+          if [ ! -s /tmp/health.json ]; then
+            echo "No response from /health" >&2
+            cat /tmp/serve.log >&2
+            exit 1
+          fi
+
+          cat /tmp/health.json
+
+          # Each assertion names the real backend, so a silent fallback to
+          # sqlite, the array cache or the local disk cannot pass.
+          jq -e '.status == "ok"' /tmp/health.json
+          jq -e '.checks.database.ok and .checks.database.detail == "pgsql"' /tmp/health.json
+          jq -e '.checks.redis.ok and .checks.redis.detail == "PONG"' /tmp/health.json
+          jq -e '.checks.storage.ok and .checks.storage.detail == "s3"' /tmp/health.json
 
   assets:
     name: Front-end build
