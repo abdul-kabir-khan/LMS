@@ -10,6 +10,7 @@ use App\Modules\Platform\Models\Enquiry;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\View\View;
 
 /**
@@ -24,7 +25,10 @@ final class EnquiryController extends Controller
     /** Show the contact form. */
     public function create(): View
     {
-        return view('platform::enquiry.create');
+        /** @var view-string $template */
+        $template = 'platform::enquiry.create';
+
+        return view($template);
     }
 
     /** Handle the contact form submission. */
@@ -43,18 +47,13 @@ final class EnquiryController extends Controller
             'status' => EnquiryStatus::New->value,
         ]));
 
-        // Notify admissions staff (branch-scoped)
+        // Notify admissions staff (branch-scoped).
         $enquiry->load('branch');
-        $admins = $enquiry->branch?->admins;
-        if ($admins && $admins->isNotEmpty()) {
-            foreach ($admins as $admin) {
-                $admin->notify(new NewEnquiryNotification($enquiry));
-            }
-        }
+        $admins = $enquiry->branch?->users()->role('branch_admin')->get();
 
-        // Also send a quiet admin notification via the outbox so it appears
-        // on the Integration Issues screen for follow-up.
-        $enquiry->notifyNow(new NewEnquiryNotification($enquiry));
+        if ($admins !== null && $admins->isNotEmpty()) {
+            Notification::send($admins, new NewEnquiryNotification($enquiry));
+        }
 
         return back()
             ->with('status', 'enquiry_sent')
@@ -64,6 +63,9 @@ final class EnquiryController extends Controller
     /** Show the FAQ page. */
     public function faq(): View
     {
-        return view('platform::enquiry.faq');
+        /** @var view-string $template */
+        $template = 'platform::enquiry.faq';
+
+        return view($template);
     }
 }

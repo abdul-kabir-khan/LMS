@@ -22,6 +22,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * The model is not branch-scoped on its own (it has no `branch_id`): it reaches
  * a branch through its invoice, which is the scoped record.
+ *
+ * @property int $id
+ * @property int $invoice_id
+ * @property int $sequence
+ * @property CarbonInterface $due_date
+ * @property int $amount_paisa
+ * @property int $paid_paisa
+ * @property InstallmentStatus $status
+ * @property CarbonInterface|null $reminded_at
+ * @property-read Invoice|null $invoice
  */
 class Installment extends Model
 {

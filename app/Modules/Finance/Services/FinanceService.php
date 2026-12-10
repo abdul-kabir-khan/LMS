@@ -24,6 +24,7 @@ use App\Modules\Finance\Notifications\ReceiptIssuedNotification;
 use App\Modules\Finance\Support\InstallmentSchedule;
 use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Models\NotificationDelivery;
+use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\SequenceAllocator;
 use App\Modules\Students\Models\Student;
 use App\Support\Money;
@@ -358,7 +359,7 @@ final class FinanceService
      * any already-approved refunds). Pending refunds on the same payment are
      * refused. Requester needs `finance.refund.request` permission.
      */
-    public function requestRefund(Payment $payment, int $amountPaisa, string $reason, Model $requester): Refund
+    public function requestRefund(Payment $payment, int $amountPaisa, string $reason, User $requester): Refund
     {
         if ($amountPaisa <= 0) {
             throw new \InvalidArgumentException('Refund amount must be greater than zero.');
@@ -413,7 +414,7 @@ final class FinanceService
      * Requester cannot approve their own refund. Approver needs
      * `finance.refund.approve` permission.
      */
-    public function approveRefund(Refund $refund, Model $approver): Refund
+    public function approveRefund(Refund $refund, User $approver): Refund
     {
         if ($refund->status !== RefundStatus::Requested) {
             throw new \InvalidArgumentException('Only a requested refund can be approved.');
@@ -513,7 +514,7 @@ final class FinanceService
      * Posts nothing to the ledger. The refund status becomes `rejected`.
      * The approver's ID is recorded; the payment is unblocked for a new request.
      */
-    public function rejectRefund(Refund $refund, Model $approver): Refund
+    public function rejectRefund(Refund $refund, User $approver): Refund
     {
         if ($refund->status === RefundStatus::Approved) {
             throw new \InvalidArgumentException('An approved refund must not be rejected.');
@@ -542,6 +543,8 @@ final class FinanceService
      *
      * Returns totals per account, plus collections, refunds, and net revenue.
      * The ledger totals must equal the source-of-truth totals for the same filter.
+     *
+     * @return array{accounts: array<string, array{debit: int, credit: int}>, collections: int, refunds: int, net_revenue: int}
      */
     public function ledgerReport(?CarbonInterface $from = null, ?CarbonInterface $to = null, ?int $branchId = null): array
     {
@@ -637,6 +640,8 @@ final class FinanceService
      * callers summing the report add an array to an int.
      *
      * A refunded invoice counts as owed again at the refunded amount.
+     *
+     * @return array<string, int>
      */
     public function agingReport(Enrollment $enrollment): array
     {
@@ -659,7 +664,7 @@ final class FinanceService
                 }
 
                 $due = Carbon::parse($installment->due_date);
-                $ageDays = (int) now()->startOfDay()->diffInDays($due->startOfDay(), abs: true);
+                $ageDays = (int) abs(now()->startOfDay()->diffInDays($due->startOfDay()));
                 $open = $installment->amount_paisa - $installment->paid_paisa;
 
                 if ($ageDays <= 0) {
@@ -695,16 +700,9 @@ final class FinanceService
     /**
      * Check whether a user belongs to the same branch as the given invoice or refund.
      */
-    private function withinBranch(Model $user, $target): bool
+    private function withinBranch(Model $user, Invoice|Refund $target): bool
     {
-        if ($target instanceof Invoice) {
-            $branchId = $target->branch_id;
-        } elseif ($target instanceof Refund) {
-            $branchId = $target->branch_id;
-        } else {
-            return true;
-        }
-
+        $branchId = $target->branch_id;
         $userBranch = $user->branch_id ?? null;
 
         if ($userBranch === null || $branchId === null) {
@@ -824,6 +822,20 @@ final class FinanceService
         return Invoice::where('enrollment_id', $enrollment->getKey())
             ->whereNotIn('status', [InvoiceStatus::Paid->value, InvoiceStatus::Void->value])
             ->get();
+    }
+
+    /** Total money still owed on an enrollment, in paisa. */
+    public function outstandingPaisaFor(Enrollment $enrollment): int
+    {
+        $total = 0;
+
+        foreach ($this->outstandingFor($enrollment) as $invoice) {
+            foreach ($invoice->installments as $installment) {
+                $total += max(0, $installment->amount_paisa - $installment->paid_paisa);
+            }
+        }
+
+        return $total;
     }
 
     private function assignmentForEnrollment(int $enrollmentId): FeeAssignment

@@ -10,6 +10,7 @@ use App\Modules\Finance\Enums\RefundStatus;
 use App\Modules\Platform\Concerns\BelongsToBranch;
 use App\Modules\Platform\Models\Branch;
 use App\Support\Money;
+use Carbon\CarbonInterface;
 use Database\Factories\Modules\Finance\Models\InvoiceFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -27,6 +28,17 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  *
  * Recorded payments settle it: the outstanding balance is the total minus what
  * has been paid. Receipts and refunds are later slices.
+ *
+ * @property int $id
+ * @property string $number
+ * @property int $enrollment_id
+ * @property int $branch_id
+ * @property CarbonInterface $issued_at
+ * @property CarbonInterface $due_date
+ * @property int $amount_paisa
+ * @property InvoiceStatus $status
+ * @property string $plan_key
+ * @property-read Branch|null $branch
  */
 class Invoice extends Model
 {

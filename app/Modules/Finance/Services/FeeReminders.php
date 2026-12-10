@@ -112,7 +112,7 @@ final class FeeReminders
         // Marked after the send, so a transport failure leaves the reminder
         // eligible for the next run instead of silently swallowing it.
         Installment::query()
-            ->whereKey($installments->modelKeys())
+            ->whereKey($installments->pluck('id')->all())
             ->update(['reminded_at' => now()]);
 
         NotificationDelivery::query()->create([

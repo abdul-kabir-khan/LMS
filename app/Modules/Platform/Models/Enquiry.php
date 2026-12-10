@@ -20,7 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string $email
  * @property string|null $phone
  * @property string $subject
- * @property text $message
+ * @property string $message
  * @property string $status
  * @property Carbon $created_at
  * @property Carbon $updated_at
@@ -40,7 +40,7 @@ class Enquiry extends Model
         'status',
     ];
 
-    /** @var list<string> */
+    /** @var array<string, string> */
     protected $casts = [
         'created_at' => 'datetime',
         'updated_at' => 'datetime',

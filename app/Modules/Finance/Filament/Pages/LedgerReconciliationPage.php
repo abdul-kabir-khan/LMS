@@ -52,7 +52,7 @@ class LedgerReconciliationPage extends Page
         $branchId = $this->resolveBranchId();
 
         $report = LedgerReconciliation::reconcile(
-            $branchId,
+            $branchId === null ? null : (string) $branchId,
             Carbon::parse($from),
             Carbon::parse($to),
         );

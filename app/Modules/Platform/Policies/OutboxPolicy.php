@@ -34,10 +34,6 @@ final class OutboxPolicy
             return true;
         }
 
-        if (! $user instanceof User) {
-            return false;
-        }
-
         if ($user->hasAnyRole(User::INSTITUTE_LEVEL_ROLES)) {
             return true;
         }
@@ -58,10 +54,6 @@ final class OutboxPolicy
     {
         if ($user->isSuperAdmin()) {
             return true;
-        }
-
-        if (! $user instanceof User) {
-            return false;
         }
 
         if ($user->hasAnyRole(User::INSTITUTE_LEVEL_ROLES)) {

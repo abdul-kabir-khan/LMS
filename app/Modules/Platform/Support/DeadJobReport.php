@@ -6,6 +6,7 @@ namespace App\Modules\Platform\Support;
 
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\Outbox;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 
 /**
@@ -151,6 +152,16 @@ final class DeadJobReport
      */
     private function read(): array
     {
+        /**
+         * The aliases below exist only in this select, so they are not model
+         * columns: spell them out here rather than on the model.
+         *
+         * @var Collection<int, Outbox&object{
+         *     dead_count: int|string,
+         *     max_attempts: int|string,
+         *     oldest_dead_at: string|null
+         * }> $rows
+         */
         $rows = Outbox::query()
             ->where('state', 'dead')
             ->groupBy('branch_id')
@@ -166,7 +177,7 @@ final class DeadJobReport
 
         $now = now()->getTimestamp();
 
-        $buckets = $rows->map(function (Outbox $row) use ($names, $now): array {
+        $buckets = $rows->map(function ($row) use ($names, $now): array {
             $branchId = $row->branch_id === null ? null : (int) $row->branch_id;
             $oldest = $row->oldest_dead_at === null ? null : Carbon::parse((string) $row->oldest_dead_at);
 

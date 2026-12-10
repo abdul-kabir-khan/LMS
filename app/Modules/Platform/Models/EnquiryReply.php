@@ -16,15 +16,12 @@ use Illuminate\Support\Carbon;
  * @property int $branch_id
  * @property string $author_name
  * @property string $author_email
- * @property text $message
+ * @property string $message
  * @property Carbon $created_at
  * @property Carbon $updated_at
  */
 class EnquiryReply extends Model
 {
-    /** @use HasFactory<EnquiryReplyFactory> */
-    use HasFactory;
-
     protected $table = 'enquiry_replies';
 
     /** @var list<string> */
@@ -36,7 +33,7 @@ class EnquiryReply extends Model
         'message',
     ];
 
-    /** @var list<string> */
+    /** @var array<string, string> */
     protected $casts = [
         'created_at' => 'datetime',
         'updated_at' => 'datetime',

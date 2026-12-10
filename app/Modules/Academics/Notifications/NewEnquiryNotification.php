@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Academics\Notifications;
 
 use App\Modules\Platform\Models\Enquiry;
+use App\Modules\Platform\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -20,14 +21,15 @@ class NewEnquiryNotification extends Notification implements ShouldQueue
 
     public function __construct(public Enquiry $enquiry) {}
 
-    public function via($notifiable): array
+    /** @return list<string> */
+    public function via(User $notifiable): array
     {
-        return $notifiable->hasMoraRole('super-admin')
+        return $notifiable->hasRole('super-admin')
             ? ['database']
             : ['database', 'mail'];
     }
 
-    public function toMail($notifiable): ?MailMessage
+    public function toMail(User $notifiable): ?MailMessage
     {
         return (new MailMessage)
             ->subject('New enquiry: '.$this->enquiry->subject)
@@ -40,7 +42,8 @@ class NewEnquiryNotification extends Notification implements ShouldQueue
             ->line('Reply from the admin panel to respond.');
     }
 
-    public function toArray($notifiable): array
+    /** @return array<string, mixed> */
+    public function toArray(User $notifiable): array
     {
         return [
             'enquiry_id' => $this->enquiry->id,

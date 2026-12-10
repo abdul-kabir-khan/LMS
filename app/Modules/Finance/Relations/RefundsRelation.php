@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\Finance\Relations;
 
+use App\Modules\Finance\Models\Payment;
+use App\Modules\Finance\Models\Refund;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/** @extends HasMany<Refund, Payment> */
 class RefundsRelation extends HasMany
 {
     public function addConstraints(): void

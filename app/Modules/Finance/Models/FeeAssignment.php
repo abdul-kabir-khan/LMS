@@ -110,7 +110,11 @@ class FeeAssignment extends Model
         return $days > 0 ? $days : InstallmentSchedule::DEFAULT_INTERVAL_DAYS;
     }
 
-    /** The plan json for a chosen schedule, keeping the plan key that names it. */
+    /**
+     * The plan json for a chosen schedule, keeping the plan key that names it.
+     *
+     * @return array<string, mixed>
+     */
     public function planWith(int $installmentCount, int $intervalDays = InstallmentSchedule::DEFAULT_INTERVAL_DAYS): array
     {
         return array_merge($this->plan ?? [], [
