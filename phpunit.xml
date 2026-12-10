@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="./vendor/phpunit/phpunit/phpunit.xsd"
-         bootstrap="vendor/autoload.php"
          colors="true"
->
+         bootstrap="vendor/autoload.php">
     <testsuites>
         <testsuite name="Unit">
             <directory>tests/Unit</directory>
@@ -15,8 +14,7 @@
     <php>
         <!-- Tests run against an in-memory database. Without this they inherit
              the developer's sqlite file and RefreshDatabase wipes it.
-
-             `force` matters: without it PHPUnit leaves an existing environment
+`force` matters: without it PHPUnit leaves an existing environment
              variable alone, so a suite started inside the Compose `app`
              container — which exports DB_CONNECTION=pgsql and CACHE_STORE=redis
              — would run `migrate:fresh` against the development database. -->
@@ -29,6 +27,24 @@
              answering 429 halfway through a class. Array keeps it per test. -->
         <env name="CACHE_STORE" value="array" force="true"/>
         <server name="CACHE_STORE" value="array"/>
+
+        <!-- Tests must not reach real services that CI does not run.
+             CI quality job copies .env.example, which sets SESSION_DRIVER=redis,
+             QUEUE_CONNECTION=redis, FILESYSTEM_DISK=s3, MAIL_MAILER=smtp, etc.
+             Those services are not started on the runner, so tests that save a
+             session, queue a job, send mail or write files will error out with
+             exit code 2. Force the test doubles here so the suite is fully
+             self-contained. -->
+        <env name="SESSION_DRIVER" value="array" force="true"/>
+        <server name="SESSION_DRIVER" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+        <server name="QUEUE_CONNECTION" value="sync"/>
+        <env name="MAIL_MAILER" value="array" force="true"/>
+        <server name="MAIL_MAILER" value="array"/>
+        <env name="FILESYSTEM_DISK" value="local" force="true"/>
+        <server name="FILESYSTEM_DISK" value="local"/>
+        <env name="BROADCAST_CONNECTION" value="log" force="true"/>
+        <server name="BROADCAST_CONNECTION" value="log"/>
     </php>
     <source>
         <include>
