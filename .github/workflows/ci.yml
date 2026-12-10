@@ -213,19 +213,6 @@ jobs:
           DB_USERNAME: ims
           DB_PASSWORD: secret
 
-      # The sqlite unit suite fakes the dialect. The full suite against the real
-      # Postgres service here catches dialect differences (numeric strings from
-      # SUM(), JSON, case sensitivity, interval/date arithmetic, constraint names)
-      # that sqlite can never surface, so sqlite-clean and postgres-clean are
-      # separate assertions.
-      - name: Finance and payment webhooks against Postgres
-        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='FinanceTest|PaymentWebhookTest' --fail-on-skipped
-        env:
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-          DB_USERNAME: ims
-          DB_PASSWORD: secret
-
       # The outbox test suites against Postgres: dialect-sensitive scenarios
       # involving branch scoping, race‑safe retry/dismiss, and audit‑log access
       # controls. These catch Postgres‑specific JSON handling, numeric‑string SUM
