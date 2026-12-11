@@ -95,8 +95,13 @@ jobs:
           --health-retries 10
 
       # Same digest-pinned community build as docker-compose.yml (ADR-017).
+      # The image's default command is a bare `minio`, which prints help and
+      # exits; a service container must be given the server subcommand or it
+      # never listens. `command` for service containers is supported since
+      # April 2026. Without it every `mc` call in the step below is refused.
       minio:
         image: ghcr.io/coollabsio/minio:latest@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+        command: server /data --console-address :9001
         env:
           MINIO_ROOT_USER: imsminio
           MINIO_ROOT_PASSWORD: imsminio-secret
@@ -208,9 +213,12 @@ jobs:
         run: |
           set -o pipefail
           for attempt in $(seq 1 30); do
+            # A throwaway MC_CONFIG_DIR per attempt: `mc` keeps its alias file
+            # in the config dir and a killed write can leave it zero-filled,
+            # which makes every later call fail with "Unable to load config".
             if docker exec \
               ${{ job.services.minio.id }} sh -c \
-              "mc alias set local http://127.0.0.1:9000 imsminio imsminio-secret && mc mb --ignore-existing local/ims-health" \
+              'export MC_CONFIG_DIR=$(mktemp -d) && mc alias set local http://127.0.0.1:9000 imsminio imsminio-secret && mc mb --ignore-existing local/ims-health' \
               2>&1 | tee /tmp/minio-bucket.log; then
               exit 0
             fi

@@ -199,10 +199,12 @@ services:
       # its alias file in the container's writable layer, which survives restarts
       # and can be left zero-filled by an abrupt kill; that makes every later
       # probe fail with "Unable to load config" even though the server is fine.
-      # A throwaway config directory per probe keeps the check stateless.
+      # A fresh `mktemp -d` per probe keeps the check stateless: a fixed path
+      # (/tmp/mc-health) accumulated exactly that corruption and reported the
+      # container unhealthy for days while MinIO served requests normally.
       test:
         - "CMD-SHELL"
-        - "export MC_CONFIG_DIR=/tmp/mc-health && mc alias set health http://127.0.0.1:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" >/dev/null && mc admin info health >/dev/null"
+        - "export MC_CONFIG_DIR=$$(mktemp -d) && mc alias set health http://127.0.0.1:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" >/dev/null && mc admin info health >/dev/null"
       interval: 5s
       timeout: 5s
       retries: 10
@@ -219,7 +221,7 @@ services:
         condition: service_healthy
     entrypoint: >
       /bin/sh -c "
-      export MC_CONFIG_DIR=/tmp/mc-init;
+      export MC_CONFIG_DIR=$$(mktemp -d);
       mc alias set local http://minio:9000 ${AWS_ACCESS_KEY_ID:-imsminio} ${AWS_SECRET_ACCESS_KEY:-imsminio-secret};
       mc mb --ignore-existing local/${AWS_BUCKET:-ims-local};
       mc anonymous set none local/${AWS_BUCKET:-ims-local};

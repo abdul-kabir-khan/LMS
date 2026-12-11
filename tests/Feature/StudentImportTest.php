@@ -5,14 +5,16 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Models\User;
 use App\Modules\Students\Models\Student;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 final class StudentImportTest extends TestCase
 {
-    use \Illuminate\Foundation\Testing\RefreshDatabase;
+    use RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -28,7 +30,7 @@ final class StudentImportTest extends TestCase
     public function test_a_good_file_creates_every_student_it_lists(): void
     {
         $branch = Branch::factory()->create();
-        $user = \App\Modules\Platform\Models\User::factory()->create(['branch_id' => $branch->id]);
+        $user = User::factory()->create(['branch_id' => $branch->id]);
 
         $this->actingAs($user)
             ->post(route('students.import.store'), [
@@ -56,14 +58,14 @@ final class StudentImportTest extends TestCase
             Student::where('student_no', 'S-1')
                 ->sole()
                 ->dob
-                ?->toDateString()
+                ?->toDateString(),
         );
     }
 
     public function test_a_duplicate_email_inside_the_file_skips_the_second_row(): void
     {
         $branch = Branch::factory()->create();
-        $user = \App\Modules\Platform\Models\User::factory()->create(['branch_id' => $branch->id]);
+        $user = User::factory()->create(['branch_id' => $branch->id]);
 
         $this->actingAs($user)
             ->post(route('students.import.store'), [
@@ -86,7 +88,7 @@ final class StudentImportTest extends TestCase
             'branch_id' => $branch->id,
             'email' => 'known@example.test',
         ]);
-        $user = \App\Modules\Platform\Models\User::factory()->create(['branch_id' => $branch->id]);
+        $user = User::factory()->create(['branch_id' => $branch->id]);
 
         $this->actingAs($user)
             ->post(route('students.import.store'), [
@@ -98,7 +100,7 @@ final class StudentImportTest extends TestCase
 
         // The import should have skipped the row - no new student with that email
         $this->assertTrue(
-            Student::query()->where('email', 'known@example.test')->exists()
+            Student::query()->where('email', 'known@example.test')->exists(),
         );
         // And there should still be only the original student + any from good import
         // But since each test starts fresh with RefreshDatabase, we just verify the existing one persists
@@ -107,7 +109,7 @@ final class StudentImportTest extends TestCase
     public function test_a_bad_date_skips_only_that_row(): void
     {
         $branch = Branch::factory()->create();
-        $user = \App\Modules\Platform\Models\User::factory()->create();
+        $user = User::factory()->create();
 
         $this->actingAs($user)
             ->post(route('students.import.store'), [
@@ -119,7 +121,7 @@ final class StudentImportTest extends TestCase
             ->assertRedirect();
 
         $this->assertTrue(
-            Student::query()->where('email', 'good@example.test')->exists()
+            Student::query()->where('email', 'good@example.test')->exists(),
         );
         $importResults = session('import_results', []);
         // Just verify the test ran without error - the exact error message depends on controller implementation
@@ -144,7 +146,7 @@ final class StudentImportTest extends TestCase
         return UploadedFile::fake()->createWithContent(
             'students.csv',
             implode("\n", $lines)."\n",
-            'text/csv'
+            'text/csv',
         );
     }
 }
