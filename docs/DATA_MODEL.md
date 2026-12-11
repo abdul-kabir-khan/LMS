@@ -141,7 +141,7 @@ Money rules:
 | `sync_attempts` | sync_job_id, attempted_at, duration_ms, http_status, error_code, response_excerpt |
 | `progress_snapshots` | id, enrollment_id, completion_percent, activities_completed, activities_total, course_grade, last_access_at, captured_at |
 
-`progress_snapshots` is a time series of pull results, so engagement trends are answerable without querying Moodle historically (which it cannot do).
+`progress_snapshots` is a time series of pull results, so engagement trends are answerable without querying Moodle historically (which it cannot do). `captured_at` is the **day's start**, and `(enrollment_id, captured_at)` is unique: a manual refresh replaces that day's reading instead of adding a second one. Completion columns are null when the course tracks no completion (docs `API_AND_INTEGRATION.md` §3.4) — null means "not tracked", never 0%.
 
 ### 3.7 Notifications (`not_`)
 

@@ -8,6 +8,7 @@ use App\Modules\Finance\Services\FeeReminders;
 use App\Modules\Finance\Support\InstallmentAging;
 use App\Modules\Finance\Support\LedgerReconciliation;
 use App\Modules\Learning\Jobs\ProcessOutboxJob;
+use App\Modules\Learning\Jobs\PullMoodleProgressJob;
 use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\DeadJobReport;
 use App\Modules\Platform\Support\SchedulerHeartbeat;
@@ -225,6 +226,33 @@ Artisan::command('finance:reconcile {--branch=} {--from=} {--to=} {--json}', fun
 Schedule::command('finance:reconcile')
     ->daily()
     ->name('reconcile ledger');
+
+// Phase 5 (API_AND_INTEGRATION.md §3.5): Moodle reports only the current state,
+// so the nightly pull stores one reading per enrolment per day — completion,
+// activities, course grade and last access. A manual run refreshes today's row
+// rather than adding a second one; it exits non-zero when any enrolment failed,
+// so a Moodle outage is an alert instead of a quiet gap in the trend.
+Artisan::command('learning:pull-progress {--branch=}', function (): int {
+    $branch = $this->option('branch');
+
+    $counts = (new PullMoodleProgressJob)->pull(
+        $branch === null || $branch === '' ? null : (int) $branch,
+    );
+
+    $this->info(sprintf(
+        'Progress pull: %d captured, %d skipped (no mapped course or Moodle user), %d failed.',
+        $counts['captured'],
+        $counts['skipped'],
+        $counts['failed'],
+    ));
+
+    return $counts['failed'] > 0 ? 1 : 0;
+})->purpose('Pull course completion, grades and last access from Moodle into daily snapshots.');
+
+Schedule::command('learning:pull-progress')
+    ->dailyAt('02:30')
+    ->withoutOverlapping(60)
+    ->name('pull moodle progress');
 
 // PHASE 8: Retention and purge jobs (follow-up 12)
 // Purge rejected applicant data after 2 years per DATA_MODEL.md §2
