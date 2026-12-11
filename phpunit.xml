@@ -45,6 +45,16 @@
         <server name="FILESYSTEM_DISK" value="local"/>
         <env name="BROADCAST_CONNECTION" value="log" force="true"/>
         <server name="BROADCAST_CONNECTION" value="log"/>
+        <!-- CI copies .env.example, which turns staff TOTP on and points Moodle
+             at the Compose host name. The Filament panel reads
+             `institute.require_mfa` once at boot, so a test that sets the
+             config later cannot undo a forced MFA challenge: every staff page
+             answers 302. An unreachable Moodle makes /health `degraded`. Keep
+             both off here, so the suite never depends on developer settings. -->
+        <env name="INSTITUTE_REQUIRE_MFA" value="false" force="true"/>
+        <server name="INSTITUTE_REQUIRE_MFA" value="false"/>
+        <env name="MOODLE_BASE_URL" value="" force="true"/>
+        <server name="MOODLE_BASE_URL" value=""/>
     </php>
     <source>
         <include>
