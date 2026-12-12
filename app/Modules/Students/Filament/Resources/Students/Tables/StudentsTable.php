@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Students\Filament\Resources\Students\Tables;
 
+use App\Modules\Learning\Enums\LrnSyncState;
+use App\Modules\Learning\Services\LearningSyncStatus;
 use App\Modules\Platform\Filament\Actions\MoveToBranchAction;
 use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
@@ -47,6 +49,15 @@ class StudentsTable
                     ->counts('enrollments')
                     ->alignEnd(),
 
+                // ROADMAP Phase 5: one place answers "is this person in Moodle?",
+                // so the list cannot disagree with the batch roster.
+                TextColumn::make('moodle_sync')
+                    ->label(__('learning.sync.title'))
+                    ->badge()
+                    ->state(fn (Student $record): LrnSyncState => app(LearningSyncStatus::class)->forStudent($record)->state)
+                    ->description(fn (Student $record): string => self::moodleDescription($record))
+                    ->toggleable(),
+
                 TextColumn::make('admitted_at')
                     ->label(__('academics.student.admitted_at'))
                     ->date()
@@ -68,5 +79,20 @@ class StudentsTable
                 ]),
             ])
             ->defaultSort('student_no');
+    }
+
+    /**
+     * The detail line under the badge: the Moodle id, or why there is none.
+     *
+     * Branch scoping is the service's job; the table already lists only the
+     * acting branch's students.
+     */
+    private static function moodleDescription(Student $record): string
+    {
+        $status = app(LearningSyncStatus::class)->forStudent($record);
+
+        return $status->moodleUserId === null
+            ? __('learning.sync.no_account')
+            : __('learning.sync.student_detail', ['id' => $status->moodleUserId]);
     }
 }

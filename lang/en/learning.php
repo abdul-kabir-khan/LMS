@@ -47,4 +47,24 @@ return [
         'update_status' => 'Update status',
         'status_updated' => 'Sync status updated.',
     ],
+
+    // Where a student or an enrolment stands with Moodle.
+    'sync' => [
+        'title' => 'Moodle',
+        'state' => [
+            'synced' => 'Synced',
+            'pending' => 'Not pushed yet',
+            'not_provisioned' => 'No Moodle account',
+            'not_mapped' => 'Course not mapped',
+            'revoked' => 'Access removed',
+        ],
+        'student_detail' => 'Moodle user :id',
+        'no_account' => 'No Moodle account yet',
+        'not_pushed' => 'No confirmed push yet',
+        'awaiting_progress' => 'No progress pulled yet',
+        'progress' => ':percent% complete · grade :grade',
+        'progress_untracked' => 'Completion not tracked',
+        'grade_ungraded' => 'not graded',
+        'last_access' => 'last access :date',
+    ],
 ];

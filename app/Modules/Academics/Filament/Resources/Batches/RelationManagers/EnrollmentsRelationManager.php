@@ -8,6 +8,8 @@ use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Services\EnrollmentService;
+use App\Modules\Learning\Enums\LrnSyncState;
+use App\Modules\Learning\Services\LearningSyncStatus;
 use App\Modules\Students\Models\Student;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -72,6 +74,15 @@ class EnrollmentsRelationManager extends RelationManager
                 TextColumn::make('status')
                     ->label(__('academics.enrollment.status'))
                     ->badge(),
+
+                // ROADMAP Phase 5: the roster says whether this seat is really
+                // in Moodle and how fresh its progress is, without a second
+                // screen or a Moodle login.
+                TextColumn::make('moodle_sync')
+                    ->label(__('learning.sync.title'))
+                    ->badge()
+                    ->state(fn (Enrollment $record): LrnSyncState => app(LearningSyncStatus::class)->forEnrollment($record)->state)
+                    ->description(fn (Enrollment $record): string => $this->moodleDescription($record)),
             ])
             ->defaultSort('enrolled_at')
             ->headerActions([
@@ -146,6 +157,34 @@ class EnrollmentsRelationManager extends RelationManager
                 $student->id => $student->student_no.' — '.$student->fullName(),
             ])
             ->all();
+    }
+
+    /**
+     * The detail line under the badge: newest progress reading, or the next
+     * thing that has to happen.
+     */
+    private function moodleDescription(Enrollment $record): string
+    {
+        $status = app(LearningSyncStatus::class)->forEnrollment($record);
+
+        if ($status->capturedAt === null) {
+            return $status->pushedAt === null
+                ? __('learning.sync.not_pushed')
+                : __('learning.sync.awaiting_progress');
+        }
+
+        $progress = $status->completionPercent === null
+            ? __('learning.sync.progress_untracked')
+            : __('learning.sync.progress', [
+                'percent' => $status->completionPercent,
+                'grade' => $status->courseGrade === null
+                    ? __('learning.sync.grade_ungraded')
+                    : rtrim(rtrim(number_format($status->courseGrade, 2, '.', ''), '0'), '.'),
+            ]);
+
+        return $status->lastAccessAt === null
+            ? $progress
+            : $progress.' · '.__('learning.sync.last_access', ['date' => $status->lastAccessAt->toFormattedDateString()]);
     }
 
     private function batch(): Batch
