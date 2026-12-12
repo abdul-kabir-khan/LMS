@@ -57,11 +57,12 @@ final class OutboxPolicy
      * `course_coordinator` and `support` all hold `learning.sync.retry`, and all
      * of them already reach the screen. The branch is the other test, because a
      * row's payload can name a student; a branchless actor holds nothing, and an
-     * unplaced row is institute work.
+     * unplaced row is institute work. A super admin is already past it through
+     * `before()`, and is one of the institute-level roles here as well.
      */
     private function mayClear(User $user, Outbox $outbox): bool
     {
-        if ($user->isSuperAdmin() || $user->hasAnyRole(User::INSTITUTE_LEVEL_ROLES)) {
+        if ($user->hasAnyRole(User::INSTITUTE_LEVEL_ROLES)) {
             return true;
         }
 

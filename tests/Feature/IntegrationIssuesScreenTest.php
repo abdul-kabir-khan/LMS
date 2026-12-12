@@ -401,9 +401,11 @@ final class IntegrationIssuesScreenTest extends TestCase
         $this->assertNotNull($theirs->fresh()?->next_attempt_at, "another branch's row keeps its wait");
 
         // Without the permission there is no link and no route in, so the policy
-        // refusing is what keeps all three in step.
+        // refusing is what keeps all three in step. The instructor is in the same
+        // branch and the row is retryable, so only the permission can refuse it.
+        $instructorRow = $this->failedRow($own, 'failed-instructor-own');
         $instructor = $this->userWithRole('instructor', $own);
-        $this->assertFalse($instructor->can('retry', $mine));
+        $this->assertTrue($instructor->cannot('retry', $instructorRow));
     }
 
     public function test_the_navigation_link_is_shown_only_to_roles_that_may_retry(): void
