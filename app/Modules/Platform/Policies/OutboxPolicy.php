@@ -28,56 +28,45 @@ final class OutboxPolicy
     }
 
     /**
-     * May retry dead work, or release a failed row for its next attempt: only
-     * institute-level or the actor's own branch, and only while the work can
-     * still run.
+     * May retry work on this screen: a `dead` row or one still `retrying`, and
+     * the row inside the actor's scope (SECURITY.md §3.3).
      */
     public function retry(User $user, Outbox $outbox): bool
     {
-        if ($user->isSuperAdmin()) {
-            return true;
-        }
-
-        if ($user->hasAnyRole(User::INSTITUTE_LEVEL_ROLES)) {
-            return true;
-        }
-
-        // A failed row still has attempts left; a dead one gets its final try.
-        if (! in_array($outbox->state, ['dead', 'retrying'], true)) {
-            return false;
-        }
-
-        // Branch admins may retry rows in their own branch.
-        // Other staff (instructor, etc.) cannot retry even within their branch.
-        return $user->hasRole('branch_admin')
-            && $outbox->branch_id === $user->branch_id;
+        return in_array($outbox->state, ['dead', 'retrying'], true)
+            && $this->mayClear($user, $outbox);
     }
 
-    /** May dismiss a dead row: only institute-level or the actor's own branch, and only if the row is dead. */
+    /** May dismiss a dead row, inside the actor's scope. */
     public function dismiss(User $user, Outbox $outbox): bool
     {
-        if ($user->isSuperAdmin()) {
-            return true;
-        }
-
-        if ($user->hasAnyRole(User::INSTITUTE_LEVEL_ROLES)) {
-            return true;
-        }
-
-        // Row must be in 'dead' state to be dismissed.
-        if ($outbox->state !== 'dead') {
-            return false;
-        }
-
-        // Branch admins may dismiss rows in their own branch.
-        // Other staff (instructor, etc.) cannot dismiss even within their branch.
-        return $user->hasRole('branch_admin')
-            && $outbox->branch_id === $user->branch_id;
+        return $outbox->state === 'dead'
+            && $this->mayClear($user, $outbox);
     }
 
-    /** May assign a branch to a null-branch row: institute-level only. */
+    /** Place a null-branch row on a branch: institute-level only. */
     public function assignBranch(User $user, Outbox $outbox): bool
     {
         return $user->isSuperAdmin();
+    }
+
+    /**
+     * The scope every action on the screen shares (SECURITY.md §3.3).
+     *
+     * The permission is the test, not the role: `branch_admin`,
+     * `course_coordinator` and `support` all hold `learning.sync.retry`, and all
+     * of them already reach the screen. The branch is the other test, because a
+     * row's payload can name a student; a branchless actor holds nothing, and an
+     * unplaced row is institute work.
+     */
+    private function mayClear(User $user, Outbox $outbox): bool
+    {
+        if ($user->isSuperAdmin() || $user->hasAnyRole(User::INSTITUTE_LEVEL_ROLES)) {
+            return true;
+        }
+
+        return $user->can('learning.sync.retry')
+            && $user->branch_id !== null
+            && $outbox->branch_id === $user->branch_id;
     }
 }

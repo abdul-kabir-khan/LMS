@@ -377,21 +377,33 @@ final class IntegrationIssuesScreenTest extends TestCase
         $this->assertNotNull($after->next_attempt_at, "another branch's row keeps its wait");
     }
 
-    public function test_a_role_with_the_permission_but_no_branch_admin_role_cannot_retry_a_failed_row(): void
+    public function test_any_role_holding_the_permission_may_retry_but_only_in_its_own_branch(): void
     {
-        $branch = Branch::factory()->create();
-        $job = $this->failedRow($branch, 'failed-coordinator');
+        $own = Branch::factory()->create();
+        $foreign = Branch::factory()->create();
 
-        // `course_coordinator` holds learning.sync.retry, so it reaches the
-        // screen. Acting is still branch-admin only: allowing the failed state
-        // must not widen who may retry.
-        $coordinator = $this->userWithRole('course_coordinator', $branch);
+        // `course_coordinator` and `support` hold learning.sync.retry and reach
+        // the screen, so the policy has to let them act there. The branch rule
+        // is what stays: the row's payload can name a student.
+        $coordinator = $this->userWithRole('course_coordinator', $own);
+        $support = $this->userWithRole('support', $own);
 
-        $this->retryRow($coordinator, $job)->assertNotFound();
+        $mine = $this->failedRow($own, 'failed-coordinator-own');
+        $this->retryRow($coordinator, $mine)->assertRedirect();
+        $this->assertNull($mine->fresh()?->next_attempt_at, 'a coordinator releases its own branch row');
 
-        $job->refresh();
-        $this->assertSame('retrying', $job->state);
-        $this->assertNotNull($job->next_attempt_at);
+        $supportRow = $this->failedRow($own, 'failed-support-own');
+        $this->retryRow($support, $supportRow)->assertRedirect();
+        $this->assertNull($supportRow->fresh()?->next_attempt_at, 'support releases its own branch row');
+
+        $theirs = $this->failedRow($foreign, 'failed-coordinator-foreign');
+        $this->retryRow($coordinator, $theirs)->assertNotFound();
+        $this->assertNotNull($theirs->fresh()?->next_attempt_at, "another branch's row keeps its wait");
+
+        // Without the permission there is no link and no route in, so the policy
+        // refusing is what keeps all three in step.
+        $instructor = $this->userWithRole('instructor', $own);
+        $this->assertFalse($instructor->can('retry', $mine));
     }
 
     public function test_the_navigation_link_is_shown_only_to_roles_that_may_retry(): void
