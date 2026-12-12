@@ -27,7 +27,11 @@ final class OutboxPolicy
         return $user->isSuperAdmin() ? true : null;
     }
 
-    /** May retry a dead row: only institute-level or the actor's own branch, and only if the row is dead. */
+    /**
+     * May retry dead work, or release a failed row for its next attempt: only
+     * institute-level or the actor's own branch, and only while the work can
+     * still run.
+     */
     public function retry(User $user, Outbox $outbox): bool
     {
         if ($user->isSuperAdmin()) {
@@ -38,8 +42,8 @@ final class OutboxPolicy
             return true;
         }
 
-        // Row must be in 'dead' state to be retried.
-        if ($outbox->state !== 'dead') {
+        // A failed row still has attempts left; a dead one gets its final try.
+        if (! in_array($outbox->state, ['dead', 'retrying'], true)) {
             return false;
         }
 

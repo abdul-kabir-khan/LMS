@@ -52,7 +52,12 @@ return [
 
     'integration_issues' => [
         'dead_tab' => 'Dead jobs',
+        'failed_tab' => 'Failed jobs',
         'dismissed_tab' => 'Dismissed',
+        'failed_for' => 'Failed for',
+        'empty_failed' => 'No failed job is waiting to retry.',
+        'failed_count' => ':count failed job(s) still retrying; the reason is below.',
+        'retry_now' => 'Retry now',
         'dead_for' => 'Dead for',
         'dismissed_for' => 'Dismissed for',
         'empty_dead' => 'No dead jobs need attention.',

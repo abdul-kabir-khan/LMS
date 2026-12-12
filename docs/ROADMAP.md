@@ -107,7 +107,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Course mapping UI and `lrn_course_mappings`
 - [ ] Enrollment push and revocation on withdrawal/unpaid suspension
 - [x] Nightly pull: completion, grades, last access → `lrn_progress_snapshots` — 2026-12-11, one row per enrolment per day; `learning:pull-progress` runs it on demand
-- [ ] Integration Issues screen: failed/dead jobs with retry
+- [x] Integration Issues screen: failed/dead jobs with retry — 2026-12-12, the Failed tab shows rows still retrying with their reason, and "Retry now" releases one for the next sync run
 - [x] Sync status surfaced per student and per enrollment — 2026-12-11, one service answers both; the student list and the batch roster show it
 - [ ] Deep links from student portal into mapped Moodle courses
 - [ ] Failure-injection tests: Moodle down, timeout, error payload, duplicate enrolment

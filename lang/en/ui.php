@@ -18,6 +18,7 @@ return [
         'catalog' => 'Courses',
         'apply' => 'Apply',
         'status' => 'System status',
+        'integration_issues' => 'Integration issues',
         'portal' => 'Staff portal',
     ],
 

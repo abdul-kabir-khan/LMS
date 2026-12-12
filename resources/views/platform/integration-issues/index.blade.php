@@ -12,16 +12,21 @@
         <p class="mb-4 rounded bg-red-50 p-3 text-sm text-red-700">{{ $errors->first() }}</p>
     @endif
 
-    {{-- Two lists of the same rows: work waiting for a human, and the record of
-         what staff gave up on. The tabs carry the current filters so switching
-         keeps the branch and type a reader narrowed to. --}}
+    {{-- Three lists of the same rows: failed work still retrying, work waiting
+         for a human, and the record of what staff gave up on. The tabs carry the
+         current filters so switching keeps the branch and type a reader narrowed
+         to. --}}
     @php
         $keptFilters = request()->except(['page', 'state']);
     @endphp
     <nav class="mb-4 flex gap-4 border-b text-sm">
         <a href="{{ route('integration-issues.index', $keptFilters) }}"
-           class="pb-2 {{ $showingDismissed ? 'text-muted-foreground' : 'border-b-2 border-slate-900 font-semibold' }}">
+           class="pb-2 {{ $state === 'dead' ? 'border-b-2 border-slate-900 font-semibold' : 'text-muted-foreground' }}">
             {{ __('platform.integration_issues.dead_tab') }}
+        </a>
+        <a href="{{ route('integration-issues.index', $keptFilters + ['state' => 'retrying']) }}"
+           class="pb-2 {{ $showingFailed ? 'border-b-2 border-slate-900 font-semibold' : 'text-muted-foreground' }}">
+            {{ __('platform.integration_issues.failed_tab') }}
         </a>
         <a href="{{ route('integration-issues.index', $keptFilters + ['state' => 'dismissed']) }}"
            class="pb-2 {{ $showingDismissed ? 'border-b-2 border-slate-900 font-semibold' : 'text-muted-foreground' }}">
@@ -32,8 +37,8 @@
     <form method="GET" action="{{ route('integration-issues.index') }}" class="mb-4 flex flex-wrap items-end gap-3">
         {{-- The filter submits back to this screen, so the list it is filtering
              has to travel with it or it would silently switch to the dead list. --}}
-        @if ($showingDismissed)
-            <input type="hidden" name="state" value="dismissed">
+        @if ($state !== 'dead')
+            <input type="hidden" name="state" value="{{ $state }}">
         @endif
 
         <label class="text-sm">
@@ -64,7 +69,11 @@
 
         <label class="text-sm">
             <span class="block mb-1 text-muted-foreground">
-                {{ $showingDismissed ? __('platform.integration_issues.dismissed_for') : __('platform.integration_issues.dead_for') }}
+                {{ match (true) {
+                    $showingDismissed => __('platform.integration_issues.dismissed_for'),
+                    $showingFailed => __('platform.integration_issues.failed_for'),
+                    default => __('platform.integration_issues.dead_for'),
+                } }}
             </span>
             <select name="age" class="rounded border px-2 py-1 text-sm">
                 @foreach (['any' => 'Any age', '1h' => 'Over an hour', '24h' => 'Over a day', '7d' => 'Over a week'] as $value => $label)
@@ -74,16 +83,68 @@
         </label>
 
         <button type="submit" class="btn btn-secondary btn-sm">Filter</button>
-        <a href="{{ route('integration-issues.index', $showingDismissed ? ['state' => 'dismissed'] : []) }}"
+        <a href="{{ route('integration-issues.index', $state === 'dead' ? [] : ['state' => $state]) }}"
            class="text-sm underline">Reset</a>
     </form>
 
     @if ($deadJobs->isEmpty())
         <p class="text-muted-foreground">
-            {{ $showingDismissed
-                ? __('platform.integration_issues.empty_dismissed')
-                : __('platform.integration_issues.empty_dead') }}
+            {{ match (true) {
+                $showingDismissed => __('platform.integration_issues.empty_dismissed'),
+                $showingFailed => __('platform.integration_issues.empty_failed'),
+                default => __('platform.integration_issues.empty_dead'),
+            } }}
         </p>
+    @elseif ($showingFailed)
+        <p class="mb-2 text-sm text-muted-foreground">
+            {{ __('platform.integration_issues.failed_count', ['count' => $deadJobs->total()]) }}
+        </p>
+
+        {{-- Read-only apart from the nudge: a failed row is not given up on and
+             its attempt is already counted, so the one useful action is to stop
+             it waiting out its backoff step. --}}
+        <table class="min-w-full">
+            <thead>
+                <tr class="bg-slate-100">
+                    <th class="p-3 text-start">Entity</th>
+                    <th class="p-3 text-start">Branch</th>
+                    <th class="p-3 text-start">Action</th>
+                    <th class="p-3 text-start">Attempts</th>
+                    <th class="p-3 text-start">Failed at</th>
+                    <th class="p-3 text-start">Why it failed</th>
+                    <th class="p-3 text-start">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($deadJobs as $job)
+                    <tr class="border-b last:border-b-0 align-top">
+                        <td class="p-3">
+                            {{ $job->entity_type }}
+                            <span class="block text-xs text-muted-foreground">#{{ $job->entity_id }}</span>
+                        </td>
+                        <td class="p-3">{{ $job->branch?->name ?? 'Institute-wide' }}</td>
+                        <td class="p-3">{{ $job->action }}</td>
+                        <td class="p-3">{{ $job->retry_count }}</td>
+                        <td class="p-3">{{ $job->failed_at?->diffForHumans() ?? '—' }}</td>
+                        <td class="p-3 max-w-xs break-words text-sm">
+                            {{ $job->last_error ?? 'No reason was recorded.' }}
+                        </td>
+                        <td class="p-3">
+                            <form method="POST" action="{{ route('integration-issues.retry', ['job' => $job->id]) }}">
+                                @csrf
+                                <button type="submit" class="btn btn-primary btn-sm">
+                                    {{ __('platform.integration_issues.retry_now') }}
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+
+        <div class="mt-4">
+            {{ $deadJobs->links() }}
+        </div>
     @elseif ($showingDismissed)
         <p class="mb-2 text-sm text-muted-foreground">
             {{ __('platform.integration_issues.dismissed_count', ['count' => $deadJobs->total()]) }}

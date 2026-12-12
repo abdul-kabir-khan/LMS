@@ -51,7 +51,7 @@ final class IntegrationIssuesController extends Controller
     public function index(Request $request): View
     {
         $filters = $request->validate([
-            'state' => ['nullable', 'in:dead,dismissed'],
+            'state' => ['nullable', 'in:dead,retrying,dismissed'],
             'entity_type' => ['nullable', 'string', 'max:100'],
             'branch' => ['nullable', 'string', 'regex:/^(none|\\d+)$/'],
             'age' => ['nullable', 'in:any,1h,24h,7d'],
@@ -59,15 +59,22 @@ final class IntegrationIssuesController extends Controller
 
         $user = $request->user();
 
-        // Both states are lists of the same rows under the same scope; the
-        // second is the record of what staff gave up on. One screen on purpose:
-        // a separate page would need the scope, the branch filter and the
-        // placement rules copied, and could drift from them.
+        // Three lists of the same rows under one scope: failed work that still
+        // has attempts left, dead work waiting for a human, and what staff gave
+        // up on. One screen on purpose: a separate page would need the scope,
+        // the branch filter and the placement rules copied, and could drift from
+        // them. A failed row is listed because it is the early warning — it is
+        // absent from the dead list, so its reason was only in the log.
         $state = $filters['state'] ?? 'dead';
         $showingDismissed = $state === 'dismissed';
+        $showingFailed = $state === 'retrying';
 
         // Each list is ordered, aged and cut off by the moment its work ended.
-        $endedAt = $showingDismissed ? 'dismissed_at' : 'dead_at';
+        $endedAt = match ($state) {
+            'dismissed' => 'dismissed_at',
+            'retrying' => 'failed_at',
+            default => 'dead_at',
+        };
 
         $query = Outbox::query()
             ->with(['branch', 'dismissedBy'])
@@ -148,11 +155,13 @@ final class IntegrationIssuesController extends Controller
             'unassignedFilter',
             'filters',
             'showingDismissed',
+            'showingFailed',
+            'state',
             'retentionDays',
         ));
     }
 
-    /** Re-queue a dead row for exactly one more attempt.
+    /** Re-queue a dead row for exactly one more attempt, or nudge a failed one.
      *
      * Resetting the counter to zero gave a poison row a fresh six attempts on
      * every click, so it could never stay dead and staff could not tell a fixed
@@ -162,17 +171,40 @@ final class IntegrationIssuesController extends Controller
      *
      * The retry delay is cleared as well: staff clicked because the cause is
      * fixed, so waiting out a backoff step would only delay the answer.
+     *
+     * A failed (`retrying`) row is different: its attempts are not spent, so
+     * the click only skips the wait for its next turn. The state and the attempt
+     * count stay as they are; the next drain claims it because nothing holds it
+     * back.
      */
     public function retry(Request $request, Outbox $job): RedirectResponse
     {
         $this->authorizeAction($request, $job, 'retry');
 
         // Conditional, like the bulk path and `assignBranch()`: the row was
-        // `dead` when this request loaded it, but a second click or a dismissal
-        // may have won in between. Writing through the already-loaded model
-        // would let both requests report success and could resurrect a row
-        // someone dismissed. Zero affected rows means this request lost, which
-        // answers the same 404 a non-dead row always does.
+        // `dead` or `retrying` when this request loaded it, but a second click
+        // or a dismissal may have won in between. Writing through the
+        // already-loaded model would let both requests report success and could
+        // resurrect a row someone dismissed. Zero affected rows means this
+        // request lost, which answers the same 404 a finished row always does.
+        if ($job->state === 'retrying') {
+            $released = Outbox::query()
+                ->whereKey($job->getKey())
+                ->where('state', 'retrying')
+                ->update(['next_attempt_at' => null, 'updated_at' => now()]);
+
+            abort_if($released === 0, 404);
+
+            app(AuditLogger::class)->log(
+                'outbox.retried',
+                $job,
+                ['state' => 'retrying'],
+                ['state' => 'retrying', 'next_attempt_at' => null],
+            );
+
+            return back()->with('status', 'Job released for the next sync run.');
+        }
+
         $requeued = Outbox::query()
             ->whereKey($job->getKey())
             ->where('state', 'dead')
@@ -401,16 +433,19 @@ final class IntegrationIssuesController extends Controller
 
     /** Refuse a row the policy does not allow (SECURITY.md §3.3).
      *
-     * Only a `dead` row belongs on this screen: anything else is running,
-     * finished, or already dismissed, and re-driving it would replay an
-     * external call or resurrect a row someone gave up on. That check is
-     * repeated outside the policy because `Gate::before` lets a super
+     * A retry is for `dead` work or for a `retrying` row that still has
+     * attempts left; every other action is for a `dead` row only. Anything
+     * else is running, finished, or already dismissed: re-driving it would
+     * replay an external call or resurrect a row someone gave up on. That check
+     * is repeated outside the policy because `Gate::before` lets a super
      * administrator past it. A denial answers 404 rather than 403, so another
      * branch's row does not leak its existence.
      */
     private function authorizeAction(Request $request, Outbox $job, string $ability): void
     {
-        abort_unless($job->state === 'dead', 404);
+        $actionable = $ability === 'retry' ? ['dead', 'retrying'] : ['dead'];
+
+        abort_unless(in_array($job->state, $actionable, true), 404);
 
         $user = $request->user();
 

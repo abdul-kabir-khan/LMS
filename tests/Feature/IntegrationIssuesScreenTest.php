@@ -329,6 +329,92 @@ final class IntegrationIssuesScreenTest extends TestCase
         $response->assertDontSee('Another branch gave up on this job.');
     }
 
+    /** ---- Scenario 6: a failed row is visible and can be released ---- */
+    public function test_a_failed_row_is_listed_and_retry_now_releases_it(): void
+    {
+        $branch = Branch::factory()->create();
+        $admin = $this->userWithRole('branch_admin', $branch);
+
+        $wait = now()->addHours(6);
+        $job = $this->failedRow($branch, 'failed-release');
+        $job->forceFill(['next_attempt_at' => $wait])->save();
+
+        $response = $this->actingAs($admin)->get('/integration-issues?state=retrying');
+        $response->assertStatus(200);
+
+        $shown = collect($response->viewData('deadJobs')->items())->pluck('id')->all();
+        $this->assertContains($job->id, $shown, 'the failed list shows a row that is still retrying');
+        $response->assertSee('Moodle refused the enrolment.');
+        $response->assertSee(__('platform.integration_issues.retry_now'));
+
+        // Its attempts are not spent, so it is not on the dead list.
+        $dead = $this->actingAs($admin)->get('/integration-issues');
+        $deadIds = collect($dead->viewData('deadJobs')->items())->pluck('id')->all();
+        $this->assertNotContains($job->id, $deadIds, 'a failed row is not dead work');
+
+        $this->retryRow($admin, $job)->assertRedirect();
+
+        $after = $job->fresh();
+        $this->assertSame('retrying', $after->state, 'releasing keeps the row retrying');
+        $this->assertNull($after->next_attempt_at, 'the next run claims it now');
+        $this->assertSame(1, $after->retry_count, 'releasing spends no attempt');
+    }
+
+    public function test_another_branch_cannot_release_a_failed_row(): void
+    {
+        $own = Branch::factory()->create();
+        $foreign = Branch::factory()->create();
+        $admin = $this->userWithRole('branch_admin', $own);
+
+        $wait = now()->addHours(6);
+        $job = $this->failedRow($foreign, 'failed-foreign');
+        $job->forceFill(['next_attempt_at' => $wait])->save();
+
+        $this->retryRow($admin, $job)->assertStatus(404);
+
+        $after = $job->fresh();
+        $this->assertSame('retrying', $after->state);
+        $this->assertNotNull($after->next_attempt_at, "another branch's row keeps its wait");
+    }
+
+    public function test_a_role_with_the_permission_but_no_branch_admin_role_cannot_retry_a_failed_row(): void
+    {
+        $branch = Branch::factory()->create();
+        $job = $this->failedRow($branch, 'failed-coordinator');
+
+        // `course_coordinator` holds learning.sync.retry, so it reaches the
+        // screen. Acting is still branch-admin only: allowing the failed state
+        // must not widen who may retry.
+        $coordinator = $this->userWithRole('course_coordinator', $branch);
+
+        $this->retryRow($coordinator, $job)->assertNotFound();
+
+        $job->refresh();
+        $this->assertSame('retrying', $job->state);
+        $this->assertNotNull($job->next_attempt_at);
+    }
+
+    public function test_the_navigation_link_is_shown_only_to_roles_that_may_retry(): void
+    {
+        $branch = Branch::factory()->create();
+
+        $allowed = $this->userWithRole('branch_admin', $branch);
+        $denied = $this->userWithRole('instructor', $branch);
+
+        // The page is reachable, so the link is the only difference: a role
+        // without the permission must not be pointed at a 403.
+        $this->actingAs($allowed)
+            ->get('/')
+            ->assertOk()
+            ->assertSee(route('integration-issues.index'), false)
+            ->assertSee(__('ui.nav.integration_issues'));
+
+        $this->actingAs($denied)
+            ->get('/')
+            ->assertOk()
+            ->assertDontSee(route('integration-issues.index'), false);
+    }
+
     public function test_invalid_state_is_rejected(): void
     {
         $branch = Branch::factory()->create();
@@ -354,6 +440,32 @@ final class IntegrationIssuesScreenTest extends TestCase
             'dead_at' => now(),
             'idempotency_key' => 'test:'.$branch->id,
         ]);
+    }
+
+    /** Helper: create a failed (still retrying) outbox row for a branch. */
+    private function failedRow(Branch $branch, string $key): Outbox
+    {
+        return Outbox::create([
+            'entity_type' => 'enrollment_push',
+            'entity_id' => 1,
+            'branch_id' => $branch->id,
+            'action' => 'push',
+            'state' => 'retrying',
+            'retry_count' => 1,
+            'failed_at' => now(),
+            'last_error' => 'Moodle refused the enrolment.',
+            'next_attempt_at' => now()->addMinutes(5),
+            'idempotency_key' => $key,
+        ]);
+    }
+
+    /** Submit the single-row retry with a valid CSRF token. */
+    private function retryRow(User $user, Outbox $job)
+    {
+        return $this->actingAs($user)
+            ->withSession(['_token' => 'integration-issues-test'])
+            ->withHeader('X-CSRF-TOKEN', 'integration-issues-test')
+            ->post('/integration-issues/'.$job->id.'/retry');
     }
 
     /** Helper: create a user with a role. */
