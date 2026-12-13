@@ -63,9 +63,8 @@ final class CourseMappingTest extends TestCase
 
         $this->assertSame($fee->id, $enrollment->fee_structure_id);
 
-        $row = Outbox::query()->sole();
+        $row = Outbox::query()->where('entity_type', 'enrollment_push')->sole();
 
-        $this->assertSame('enrollment_push', $row->entity_type);
         $this->assertSame($enrollment->id, $row->entity_id);
         $this->assertSame('push', $row->action);
         $this->assertSame('31', $row->payload['moodle_course_id']);

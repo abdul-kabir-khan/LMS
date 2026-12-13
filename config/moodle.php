@@ -19,6 +19,10 @@ return [
     // Outbound Web Service calls.
     'timeout' => (int) env('MOODLE_TIMEOUT', 30),
 
+    // The Moodle auth plugin a created account uses: OIDC only, and no password
+    // is ever sent (API_AND_INTEGRATION.md §3.3).
+    'auth' => env('MOODLE_AUTH', 'oidc'),
+
     // Health probe only: short so /health never hangs a deploy gate.
     'health_timeout' => (int) env('MOODLE_HEALTH_TIMEOUT', 3),
 

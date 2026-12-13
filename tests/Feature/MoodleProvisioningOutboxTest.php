@@ -1,0 +1,233 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Modules\Academics\Models\Batch;
+use App\Modules\Academics\Models\Course;
+use App\Modules\Academics\Models\FeeStructure;
+use App\Modules\Academics\Services\EnrollmentService;
+use App\Modules\Learning\Jobs\ProcessOutboxJob;
+use App\Modules\Learning\Models\LrnCourseMapping;
+use App\Modules\Learning\Models\LrnUserMapping;
+use App\Modules\Learning\Services\LearningService;
+use App\Modules\Platform\Models\Branch;
+use App\Modules\Platform\Models\Outbox;
+use App\Modules\Students\Models\Student;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/**
+ * The account a student needs before any enrolment can be pushed.
+ *
+ * Nothing created a Moodle user: `user_mapping` had a handler only, so every
+ * push failed on "no Moodle user id" and died. These pin the producer, the
+ * create, the update and the replay that must not make a second account.
+ */
+final class MoodleProvisioningOutboxTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config([
+            'moodle.base_url' => 'https://moodle.test',
+            'moodle.token' => 'test-token',
+            'moodle.roles.student' => 5,
+        ]);
+    }
+
+    public function test_enrolling_a_mapped_course_queues_the_account_before_the_push(): void
+    {
+        [$student, $batch] = $this->mappedBatch();
+
+        $enrollment = app(EnrollmentService::class)->enroll($student, $batch);
+
+        $account = Outbox::query()->where('entity_type', 'user_mapping')->sole();
+
+        $this->assertSame('sync', $account->action);
+        $this->assertSame($student->id, $account->entity_id);
+        $this->assertSame($student->id, $account->payload['student_id']);
+        $this->assertSame('user_mapping:'.$student->id, $account->idempotency_key);
+        $this->assertSame($student->branch_id, $account->branch_id, "the row belongs to the student's branch");
+
+        // Provisioning is queued at the same moment as the push, and the drain
+        // takes the older row first: the account has to come before the enrol.
+        $push = Outbox::query()->where('entity_type', 'enrollment_push')->sole();
+
+        $this->assertSame($enrollment->id, $push->entity_id);
+        $this->assertLessThan($push->id, $account->id, 'the account row is created before the push row');
+    }
+
+    public function test_the_drain_creates_the_moodle_user_and_then_enrols_them(): void
+    {
+        $this->fakeMoodle(createdUserId: 77);
+
+        [$student, $batch] = $this->mappedBatch();
+        $enrollment = app(EnrollmentService::class)->enroll($student, $batch);
+
+        (new ProcessOutboxJob)->handle();
+
+        Http::assertSent(function (Request $request) use ($student): bool {
+            if ($request['wsfunction'] !== 'core_user_create_users') {
+                return false;
+            }
+
+            /** @var array<string, mixed> $user */
+            $user = $request['users'][0] ?? [];
+
+            return $user['username'] === strtolower('ims-'.$student->student_no)
+                && $user['email'] === $student->email
+                && $user['firstname'] === $student->first_name
+                && $user['lastname'] === $student->last_name
+                && $user['idnumber'] === 'ims-'.$student->student_no
+                && $user['auth'] === 'oidc'
+                && ! array_key_exists('password', $user);
+        });
+
+        $mapping = LrnUserMapping::byImsStudentId((int) $student->id);
+
+        $this->assertNotNull($mapping, 'the created account is recorded against the student');
+        $this->assertSame(77, $mapping->moodle_user_id);
+        $this->assertTrue($mapping->isSynced());
+
+        // The push that follows sends the id this row just learned.
+        Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'enrol_manual_enrol_users'
+            && (int) ($request['enrolments'][0]['userid'] ?? 0) === 77);
+
+        $this->assertSame(77, $enrollment->refresh()->lms_user_id);
+        $this->assertSame(0, Outbox::query()->whereIn('state', ['pending', 'retrying'])->count());
+    }
+
+    public function test_a_student_with_a_mapping_is_updated_rather_than_created(): void
+    {
+        $this->fakeMoodle();
+
+        [$student] = $this->mappedBatch();
+        LrnUserMapping::recordForStudent((int) $student->id, 4242, $student->branch_id)->markSynced();
+
+        // A corrected surname is a staff edit on the student record, so the
+        // observer is the producer here, not the enrolment.
+        $student->update(['last_name' => 'Nawaz']);
+        $student->update(['first_name' => 'Ayesha']);
+
+        // Two edits, one row: the key is the student.
+        $this->assertSame(1, Outbox::query()->where('entity_type', 'user_mapping')->count());
+
+        (new ProcessOutboxJob)->handle();
+
+        Http::assertSent(function (Request $request): bool {
+            /** @var array<string, mixed> $user */
+            $user = $request['users'][0] ?? [];
+
+            return $request['wsfunction'] === 'core_user_update_users'
+                && (int) ($user['id'] ?? 0) === 4242
+                && $user['firstname'] === 'Ayesha'
+                && $user['lastname'] === 'Nawaz'
+                && ! array_key_exists('username', $user);
+        });
+
+        Http::assertNotSent(fn (Request $request): bool => $request['wsfunction'] === 'core_user_create_users');
+
+        $this->assertSame('succeeded', Outbox::query()->where('entity_type', 'user_mapping')->sole()->state);
+    }
+
+    public function test_a_student_without_an_email_is_refused_without_calling_moodle(): void
+    {
+        $this->fakeMoodle();
+
+        $branch = Branch::factory()->create();
+        $student = Student::factory()->create(['branch_id' => $branch->id, 'email' => null]);
+
+        app(LearningService::class)->provisionStudent($student);
+
+        (new ProcessOutboxJob)->handle();
+
+        $row = Outbox::query()->where('entity_type', 'user_mapping')->sole();
+
+        $this->assertSame('retrying', $row->state);
+        $this->assertStringContainsString('no email address', (string) $row->last_error);
+        $this->assertNull(LrnUserMapping::byImsStudentId((int) $student->id));
+        Http::assertNothingSent();
+    }
+
+    public function test_an_account_moodle_already_has_is_recorded_instead_of_created_again(): void
+    {
+        // A run that died after Moodle made the account left no mapping behind.
+        $this->fakeMoodle(existingUserId: 99);
+
+        [$student] = $this->mappedBatch();
+
+        app(LearningService::class)->provisionStudent($student);
+
+        (new ProcessOutboxJob)->handle();
+
+        Http::assertNotSent(fn (Request $request): bool => $request['wsfunction'] === 'core_user_create_users');
+
+        $mapping = LrnUserMapping::byImsStudentId((int) $student->id);
+
+        $this->assertNotNull($mapping, 'the account that already existed is adopted');
+        $this->assertSame(99, $mapping->moodle_user_id);
+        $this->assertSame('succeeded', Outbox::query()->where('entity_type', 'user_mapping')->sole()->state);
+    }
+
+    /**
+     * A Batch with a mapped Moodle course and a student enrolled nowhere yet.
+     *
+     * @return array{0: Student, 1: Batch}
+     */
+    private function mappedBatch(): array
+    {
+        $branch = Branch::factory()->create();
+        $course = Course::factory()->create(['branch_id' => $branch->id]);
+
+        $batch = Batch::factory()->create([
+            'branch_id' => $branch->id,
+            'course_id' => $course->id,
+        ]);
+
+        $fee = FeeStructure::factory()->create(['course_id' => $course->id]);
+
+        LrnCourseMapping::create([
+            'branch_id' => $branch->id,
+            'ims_fee_structure_id' => $fee->id,
+            'moodle_course_id' => '31',
+            'sync_status' => 'succeeded',
+        ]);
+
+        // A Moodle account needs an email address: the factory leaves it empty,
+        // and the handler refuses to invent one.
+        return [
+            Student::factory()->create([
+                'branch_id' => $branch->id,
+                'email' => fake()->unique()->safeEmail(),
+            ]),
+            $batch,
+        ];
+    }
+
+    /**
+     * A Moodle that answers each allowlisted function the handler uses.
+     *
+     * `existingUserId` is what the email lookup finds: null means Moodle has no
+     * account for that address, so a create is expected.
+     */
+    private function fakeMoodle(int $createdUserId = 77, ?int $existingUserId = null): void
+    {
+        Http::fake(function (Request $request) use ($createdUserId, $existingUserId) {
+            return match ($request['wsfunction'] ?? '') {
+                'core_user_get_users_by_field' => Http::response(
+                    $existingUserId === null ? [] : [['id' => $existingUserId]],
+                    200,
+                ),
+                'core_user_create_users' => Http::response([['id' => $createdUserId]], 200),
+                default => Http::response([], 200),
+            };
+        });
+    }
+}

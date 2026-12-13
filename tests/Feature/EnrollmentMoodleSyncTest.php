@@ -37,15 +37,18 @@ final class EnrollmentMoodleSyncTest extends TestCase
         $batch = $this->batch();
         $this->map($this->feeFor($batch), '31', $batch->branch_id);
 
-        $enrollment = app(EnrollmentService::class)->enroll($this->student($batch->branch_id), $batch);
+        $student = $this->student($batch->branch_id);
+        $enrollment = app(EnrollmentService::class)->enroll($student, $batch);
 
-        $row = Outbox::query()->sole();
+        $row = Outbox::query()->where('entity_type', 'enrollment_push')->sole();
 
-        $this->assertSame('enrollment_push', $row->entity_type);
         $this->assertSame($enrollment->id, $row->entity_id);
         $this->assertSame('push', $row->action);
         $this->assertSame('31', $row->payload['moodle_course_id']);
         $this->assertSame('student', $row->payload['role']);
+
+        // The account has to exist before the push can name a userid for it.
+        $this->assertSame(1, Outbox::query()->where('entity_type', 'user_mapping')->count());
     }
 
     public function test_enrolling_a_course_without_a_mapping_queues_nothing(): void

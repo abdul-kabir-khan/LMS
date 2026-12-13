@@ -6,6 +6,7 @@ namespace App\Modules\Learning\Observers;
 
 use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Models\Enrollment;
+use App\Modules\Learning\Models\LrnUserMapping;
 use App\Modules\Learning\Services\LearningService;
 use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
@@ -17,11 +18,23 @@ use App\Modules\Students\Models\Student;
  * Suspension is a student-level status, so the revocations are queued from the
  * student record rather than from each enrolment: `active` → `on_hold` keeps
  * access, `withdrawn` and `dismissed` do not.
+ *
+ * The same record is the producer for the Moodle account's own fields: a
+ * corrected name or email has to reach Moodle, or the student signs in and sees
+ * the old one. Only a student who already has an account is queued — a push
+ * provisions a student who has none when their first enrolment arrives.
  */
 final class StudentMoodleObserver
 {
     public function updated(Student $student): void
     {
+        if (
+            $student->wasChanged(['first_name', 'last_name', 'email'])
+            && LrnUserMapping::byImsStudentId((int) $student->id) !== null
+        ) {
+            app(LearningService::class)->provisionStudent($student);
+        }
+
         if (! $student->wasChanged('status')) {
             return;
         }

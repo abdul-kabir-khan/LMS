@@ -97,10 +97,10 @@ Only these functions may be called. Adding one requires a documentation update a
 
 | IMS field | Moodle field | Rule |
 |---|---|---|
-| `users.email` | `users.email` | Unique; also `idnumber` = IMS user UUID |
+| `users.email` | `users.email` | Unique; also `idnumber` = `ims-{student_no}` |
 | `users.first_name` | `firstname` | |
 | `users.last_name` | `lastname` | |
-| `users.username` | `username` | Deterministic: `ims-{user_uuid_short}` — never derived from email (email changes) |
+| `users.username` | `username` | Deterministic: `ims-{student_no}`, lowercased — never derived from email (email changes). The student number stands in for the user UUID, which no record carries yet |
 | `branches.code` | course `category` | One Moodle category per branch |
 | `courses.code` | `courses.shortname` | `{branch_code}-{course_code}` — must be unique |
 | `courses.name` | `courses.fullname` | |

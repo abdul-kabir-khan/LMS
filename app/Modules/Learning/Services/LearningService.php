@@ -12,6 +12,7 @@ use App\Modules\Learning\Models\LrnUserMapping;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Models\Student;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
@@ -212,16 +213,55 @@ final class LearningService
     }
 
     /**
+     * Queue the provisioning of a student's Moodle account.
+     *
+     * A push cannot enrol a student who has no Moodle user id, and nothing else
+     * creates one: the account is made from this row by a worker, so a Moodle
+     * outage leaves work on Integration Issues instead of an admission that
+     * failed. Keyed by the student, so a burst of edits or a second enrolment
+     * collapses into one call while the row is still live.
+     */
+    public function provisionStudent(Student $student): void
+    {
+        Outbox::enqueue([
+            'entity_type' => 'user_mapping',
+            'entity_id' => $student->id,
+            // The row is about a student, so it belongs to the student's branch,
+            // not to the actor that happened to trigger it.
+            'branch_id' => (int) $student->branch_id,
+            'action' => 'sync',
+            'payload' => ['student_id' => $student->id],
+            'state' => 'pending',
+            'idempotency_key' => 'user_mapping:'.$student->id,
+        ]);
+    }
+
+    /**
      * Queue the push for a newly created enrolment.
      *
      * Returns false when the course is not mapped yet: there is nowhere to push
      * to, and the claim that names the course is a separate staff action.
+     *
+     * A student with no Moodle account gets a provisioning row first, so the
+     * push that follows has a `userid` to send instead of dying on one.
      */
     public function pushEnrolledStudent(Enrollment $enrollment): bool
     {
         $courseId = $this->moodleCourseIdFor($enrollment);
 
-        return $courseId !== null && $this->pushEnrollmentToMoodle((int) $enrollment->id, $courseId);
+        if ($courseId === null) {
+            return false;
+        }
+
+        if (LrnUserMapping::byImsStudentId((int) $enrollment->student_id) === null) {
+            $student = $enrollment->student;
+
+            if ($student instanceof Student) {
+                $this->provisionStudent($student);
+            }
+        }
+
+        return $this->pushEnrollmentToMoodle((int) $enrollment->id, $courseId);
     }
 
     /** Queue the revocation for an enrolment that lost its seat. */

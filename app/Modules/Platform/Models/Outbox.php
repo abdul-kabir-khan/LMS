@@ -111,7 +111,7 @@ final class Outbox extends Model
     public const LIVE_STATES = ['pending', 'processing', 'retrying'];
 
     /** Entity types about a branch's student; `enqueue()` refuses these without a `branch_id`. */
-    public const BRANCH_SCOPED_ENTITY_TYPES = ['enrollment_push', 'enrollment_revocation'];
+    public const BRANCH_SCOPED_ENTITY_TYPES = ['enrollment_push', 'enrollment_revocation', 'user_mapping'];
 
     /** A delivered or dismissed row is kept this long for audit, then pruned. */
     public const PRUNE_AFTER_DAYS = 90;

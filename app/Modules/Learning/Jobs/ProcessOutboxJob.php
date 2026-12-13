@@ -8,6 +8,7 @@ use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Learning\Models\LrnUserMapping;
 use App\Modules\Learning\Moodle\MoodleWebService;
 use App\Modules\Platform\Models\Outbox;
+use App\Modules\Students\Models\Student;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -39,10 +40,10 @@ use Throwable;
  *
  * Only a handler that actually ran may mark a row `succeeded`. Entity types with
  * no delivery path have no arm at all and hit the default, which throws; the
- * three remaining placeholder arms (`course_mapping`, `user_mapping`,
- * `sync_progress`) throw for the same reason, because nothing pushes anything
- * for them yet (ADR-008). `HANDLED_ENTITY_TYPES` lists the types that can
- * really be delivered, and a test holds it against the types producers write.
+ * two remaining placeholder arms (`course_mapping`, `sync_progress`) throw for
+ * the same reason, because nothing pushes anything for them yet (ADR-008).
+ * `HANDLED_ENTITY_TYPES` lists the types that can really be delivered, and a
+ * test holds it against the types producers write.
  */
 final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
 {
@@ -74,7 +75,7 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
      * that still throws — and a type with no handler must never be reported as
      * delivered.
      */
-    public const HANDLED_ENTITY_TYPES = ['enrollment_push', 'enrollment_revocation'];
+    public const HANDLED_ENTITY_TYPES = ['enrollment_push', 'enrollment_revocation', 'user_mapping'];
 
     /** The queue-level budget, kept equal to the row budget in Outbox. */
     public int $maxAttempts = Outbox::MAX_ATTEMPTS;
@@ -185,7 +186,7 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
             'enrollment_push' => $this->handleEnrollmentPush($payload, $moodle),
             'enrollment_revocation' => $this->handleEnrollmentRevocation($payload, $moodle),
             'course_mapping' => $this->handleCourseMapping($action, $payload),
-            'user_mapping' => $this->handleUserMapping($action, $payload),
+            'user_mapping' => $this->handleUserMapping($action, $payload, $moodle),
             'sync_progress' => $this->handleSyncProgress($action, $payload),
             default => throw new RuntimeException(
                 "No outbox handler for entity_type [{$type}] action [{$action}]; the row was not delivered.",
@@ -344,15 +345,151 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * Handles user_mapping sync actions.
+     * Create or update the student's Moodle account (docs §3.3).
      *
-     * Actions: create, update (from Moodle WS user operations).
+     * Payload: `student_id`. The mapping decides which call: a student who has
+     * one is updated, one without is created. Reading the student at delivery
+     * time sends the newest name and email, so one row per student covers both
+     * a first provisioning and a later correction.
+     *
+     * Both calls are idempotent at the Moodle side for the same input, and the
+     * lookup before the create means a run that died after Moodle made the
+     * account does not make a second one.
+     *
+     * @param  array<string, mixed>  $payload
      */
-    protected function handleUserMapping(string $action, mixed $payload): void
+    private function handleUserMapping(string $action, array $payload, MoodleWebService $moodle): void
     {
-        throw new RuntimeException(
-            "No user_mapping handler for entity_type [user_mapping] action [{$action}]; the row was not delivered.",
-        );
+        if ($action !== 'sync') {
+            throw new RuntimeException(
+                "No user_mapping handler for action [{$action}]; the row was not delivered.",
+            );
+        }
+
+        $student = $this->studentFrom($payload);
+        $mapping = LrnUserMapping::byImsStudentId((int) $student->id);
+
+        if ($mapping !== null) {
+            $moodle->call('core_user_update_users', [
+                'users' => [array_merge(
+                    ['id' => $mapping->moodle_user_id],
+                    $this->moodleUserFields($student),
+                )],
+            ]);
+
+            $mapping->markSynced();
+
+            return;
+        }
+
+        $email = (string) ($student->email ?? '');
+
+        if ($email === '') {
+            throw new RuntimeException(
+                "Student [{$student->id}] has no email address, so no Moodle account was created.",
+            );
+        }
+
+        // Look before creating. A run that died after Moodle made the account
+        // left no mapping behind, and the retry must not make a second one.
+        $existingId = $this->moodleUserIdByEmail($moodle, $email);
+
+        if ($existingId !== null) {
+            LrnUserMapping::recordForStudent((int) $student->id, $existingId, $student->branch_id)->markSynced();
+
+            return;
+        }
+
+        $created = $moodle->call('core_user_create_users', [
+            'users' => [array_merge(
+                [
+                    'username' => $this->moodleUsername($student),
+                    'auth' => (string) config('moodle.auth', 'oidc'),
+                ],
+                $this->moodleUserFields($student),
+            )],
+        ]);
+
+        $first = array_values($created)[0] ?? null;
+        $moodleUserId = is_array($first) ? (int) ($first['id'] ?? 0) : 0;
+
+        if ($moodleUserId <= 0) {
+            throw new RuntimeException(
+                "Moodle returned no user id for student [{$student->id}], so the mapping was not recorded.",
+            );
+        }
+
+        LrnUserMapping::recordForStudent((int) $student->id, $moodleUserId, $student->branch_id)->markSynced();
+    }
+
+    /**
+     * The student the row names.
+     *
+     * A missing student is a failure, not a success: nothing was provisioned.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function studentFrom(array $payload): Student
+    {
+        $id = (int) ($payload['student_id'] ?? 0);
+        $student = $id > 0 ? Student::query()->find($id) : null;
+
+        if (! $student instanceof Student) {
+            throw new RuntimeException(
+                "The outbox payload names student [{$id}], which does not exist; nothing was delivered.",
+            );
+        }
+
+        return $student;
+    }
+
+    /**
+     * The fields both calls send.
+     *
+     * `username` is not one of them: it is deterministic, so an update never
+     * changes it.
+     *
+     * @return array<string, string>
+     */
+    private function moodleUserFields(Student $student): array
+    {
+        return [
+            'email' => (string) $student->email,
+            'firstname' => $student->first_name,
+            'lastname' => $student->last_name,
+            'idnumber' => $this->moodleIdNumber($student),
+        ];
+    }
+
+    /**
+     * `ims-{student_no}`: stable and branch-unique, and what SSO matches on.
+     *
+     * The integration doc asks for the IMS user UUID; no record has one yet, so
+     * the student number is the stable key that exists today.
+     */
+    private function moodleIdNumber(Student $student): string
+    {
+        return 'ims-'.$student->student_no;
+    }
+
+    /** The same stable id, in the form Moodle accepts as a username. */
+    private function moodleUsername(Student $student): string
+    {
+        return (string) preg_replace('/[^a-z0-9._-]/', '-', strtolower($this->moodleIdNumber($student)));
+    }
+
+    /** The id of an existing Moodle account with this email, when Moodle has one. */
+    private function moodleUserIdByEmail(MoodleWebService $moodle, string $email): ?int
+    {
+        $found = $moodle->call('core_user_get_users_by_field', [
+            'field' => 'email',
+            'values' => [$email],
+        ]);
+
+        $first = array_values($found)[0] ?? null;
+        $id = is_array($first) ? (int) ($first['id'] ?? 0) : 0;
+
+        return $id > 0 ? $id : null;
     }
 
     /**
