@@ -103,7 +103,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 
 - [ ] Moodle 5.3 LTS instance configured: OIDC-only auth, self-registration off, WS user with allowlisted functions
 - [ ] OIDC provider in the IMS (authorization code + PKCE) with security tests
-- [ ] User provisioning via outbox (create/update/suspend) — create and update done through `user_mapping`; suspension still open
+- [x] User provisioning via outbox (create/update/suspend)
 - [x] Course mapping UI and `lrn_course_mappings`
 - [ ] Enrollment push and revocation on withdrawal/unpaid suspension
 - [x] Nightly pull: completion, grades, last access → `lrn_progress_snapshots` — 2026-12-11, one row per enrolment per day; `learning:pull-progress` runs it on demand

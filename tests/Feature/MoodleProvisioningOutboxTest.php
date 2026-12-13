@@ -14,6 +14,7 @@ use App\Modules\Learning\Models\LrnUserMapping;
 use App\Modules\Learning\Services\LearningService;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\Outbox;
+use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -53,7 +54,7 @@ final class MoodleProvisioningOutboxTest extends TestCase
         $this->assertSame('sync', $account->action);
         $this->assertSame($student->id, $account->entity_id);
         $this->assertSame($student->id, $account->payload['student_id']);
-        $this->assertSame('user_mapping:'.$student->id, $account->idempotency_key);
+        $this->assertSame('user_mapping:'.$student->id.':sync', $account->idempotency_key);
         $this->assertSame($student->branch_id, $account->branch_id, "the row belongs to the student's branch");
 
         // Provisioning is queued at the same moment as the push, and the drain
@@ -174,6 +175,88 @@ final class MoodleProvisioningOutboxTest extends TestCase
         $this->assertNotNull($mapping, 'the account that already existed is adopted');
         $this->assertSame(99, $mapping->moodle_user_id);
         $this->assertSame('succeeded', Outbox::query()->where('entity_type', 'user_mapping')->sole()->state);
+    }
+
+    public function test_a_withdrawn_student_is_suspended_in_moodle(): void
+    {
+        $this->fakeMoodle();
+
+        [$student] = $this->mappedBatch();
+        LrnUserMapping::recordForStudent((int) $student->id, 4242, $student->branch_id)->markSynced();
+
+        $student->update(['status' => StudentStatus::Withdrawn]);
+
+        $row = Outbox::query()->where('entity_type', 'user_mapping')->sole();
+
+        $this->assertSame('suspend', $row->action);
+        $this->assertSame('user_mapping:'.$student->id.':suspend', $row->idempotency_key);
+        $this->assertSame($student->branch_id, $row->branch_id);
+
+        (new ProcessOutboxJob)->handle();
+
+        Http::assertSent(function (Request $request): bool {
+            /** @var array<string, mixed> $user */
+            $user = $request['users'][0] ?? [];
+
+            return $request['wsfunction'] === 'core_user_update_users'
+                && (int) ($user['id'] ?? 0) === 4242
+                && (int) ($user['suspended'] ?? 0) === 1;
+        });
+
+        $this->assertSame('succeeded', $row->fresh()?->state);
+    }
+
+    public function test_a_dismissed_student_is_suspended_too(): void
+    {
+        $this->fakeMoodle();
+
+        [$student] = $this->mappedBatch();
+        LrnUserMapping::recordForStudent((int) $student->id, 4242, $student->branch_id)->markSynced();
+
+        $student->update(['status' => StudentStatus::Dismissed]);
+
+        (new ProcessOutboxJob)->handle();
+
+        Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'core_user_update_users'
+            && (int) ($request['users'][0]['suspended'] ?? 0) === 1);
+    }
+
+    public function test_a_queued_account_sync_does_not_swallow_the_suspension(): void
+    {
+        // Enrolled and withdrawn inside one outage: the account is created on
+        // the first row and blocked on the second, in that order.
+        $this->fakeMoodle(createdUserId: 77);
+
+        [$student] = $this->mappedBatch();
+
+        app(LearningService::class)->provisionStudent($student);
+        $student->update(['status' => StudentStatus::Withdrawn]);
+
+        $this->assertSame(2, Outbox::query()->where('entity_type', 'user_mapping')->count());
+
+        (new ProcessOutboxJob)->handle();
+
+        Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'core_user_create_users');
+        Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'core_user_update_users'
+            && (int) ($request['users'][0]['id'] ?? 0) === 77
+            && (int) ($request['users'][0]['suspended'] ?? 0) === 1);
+
+        $this->assertSame(0, Outbox::query()->whereIn('state', ['pending', 'retrying'])->count());
+    }
+
+    public function test_a_suspension_for_a_student_without_an_account_calls_nothing(): void
+    {
+        $this->fakeMoodle();
+
+        $branch = Branch::factory()->create();
+        $student = Student::factory()->create(['branch_id' => $branch->id]);
+
+        $student->update(['status' => StudentStatus::Withdrawn]);
+
+        (new ProcessOutboxJob)->handle();
+
+        $this->assertSame('succeeded', Outbox::query()->where('entity_type', 'user_mapping')->sole()->state);
+        Http::assertNothingSent();
     }
 
     /**

@@ -345,12 +345,12 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * Create or update the student's Moodle account (docs §3.3).
+     * Keep the student's Moodle account in step with their record.
      *
-     * Payload: `student_id`. The mapping decides which call: a student who has
-     * one is updated, one without is created. Reading the student at delivery
-     * time sends the newest name and email, so one row per student covers both
-     * a first provisioning and a later correction.
+     * Payload: `student_id`. `sync` creates or updates the account, and
+     * `suspend` blocks sign-in. Reading the student at delivery time sends the
+     * newest name and email, so one row covers a first provisioning and a later
+     * correction.
      *
      * Both calls are idempotent at the Moodle side for the same input, and the
      * lookup before the create means a run that died after Moodle made the
@@ -360,13 +360,22 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
      */
     private function handleUserMapping(string $action, array $payload, MoodleWebService $moodle): void
     {
-        if ($action !== 'sync') {
-            throw new RuntimeException(
-                "No user_mapping handler for action [{$action}]; the row was not delivered.",
-            );
-        }
-
         $student = $this->studentFrom($payload);
+
+        match ($action) {
+            'sync' => $this->syncMoodleUser($student, $moodle),
+            'suspend' => $this->suspendMoodleUser($student, $moodle),
+            default => throw new RuntimeException(
+                "No user_mapping handler for action [{$action}]; the row was not delivered.",
+            ),
+        };
+    }
+
+    /**
+     * Create the student's Moodle account, or update the one the mapping names.
+     */
+    private function syncMoodleUser(Student $student, MoodleWebService $moodle): void
+    {
         $mapping = LrnUserMapping::byImsStudentId((int) $student->id);
 
         if ($mapping !== null) {
@@ -420,6 +429,32 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
         }
 
         LrnUserMapping::recordForStudent((int) $student->id, $moodleUserId, $student->branch_id)->markSynced();
+    }
+
+    /**
+     * Block a withdrawn or dismissed student's Moodle sign-in.
+     *
+     * The user-level `suspended` flag is one half of a full block; the other is
+     * the per-enrolment status, which the revocation rows set (docs §3.4). A
+     * student with no mapping has no account, so there is nothing to suspend:
+     * the row is done, not failed.
+     */
+    private function suspendMoodleUser(Student $student, MoodleWebService $moodle): void
+    {
+        $mapping = LrnUserMapping::byImsStudentId((int) $student->id);
+
+        if ($mapping === null) {
+            return;
+        }
+
+        $moodle->call('core_user_update_users', [
+            'users' => [[
+                'id' => $mapping->moodle_user_id,
+                'suspended' => 1,
+            ]],
+        ]);
+
+        $mapping->markSynced();
     }
 
     /**

@@ -45,6 +45,11 @@ final class StudentMoodleObserver
 
         $learning = app(LearningService::class);
 
+        // Unenrolment alone still leaves the account able to sign in and open
+        // the dashboard, so the account itself is blocked as well (docs §3.4:
+        // both halves make a full block).
+        $learning->suspendMoodleUser($student);
+
         $student->enrollments()
             ->where('status', EnrollmentStatus::Active->value)
             ->each(fn (Enrollment $enrollment): bool => $learning->revokeEnrolledStudent($enrollment));

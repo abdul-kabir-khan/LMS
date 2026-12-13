@@ -218,10 +218,35 @@ final class LearningService
      * A push cannot enrol a student who has no Moodle user id, and nothing else
      * creates one: the account is made from this row by a worker, so a Moodle
      * outage leaves work on Integration Issues instead of an admission that
-     * failed. Keyed by the student, so a burst of edits or a second enrolment
-     * collapses into one call while the row is still live.
+     * failed. Keyed by the student and the action, so a burst of edits or a
+     * second enrolment collapses into one call while the row is still live, and
+     * a suspension is not deduplicated away by a queued sync.
      */
     public function provisionStudent(Student $student): void
+    {
+        $this->queueStudentAccount($student, 'sync');
+    }
+
+    /**
+     * Queue the suspension of a student's Moodle account.
+     *
+     * A student who is withdrawn or dismissed must not reach Moodle: the
+     * user-level `suspended` flag blocks sign-in even where an enrolment row
+     * survived (docs §3.4). Queued like every other Moodle call, so a student
+     * leaving during an outage is still blocked when Moodle comes back.
+     */
+    public function suspendMoodleUser(Student $student): void
+    {
+        $this->queueStudentAccount($student, 'suspend');
+    }
+
+    /**
+     * One row about a student's Moodle account.
+     *
+     * The key carries the action, so a pending sync row cannot stand in for a
+     * suspension: the two are different work on the same account.
+     */
+    private function queueStudentAccount(Student $student, string $action): void
     {
         Outbox::enqueue([
             'entity_type' => 'user_mapping',
@@ -229,10 +254,10 @@ final class LearningService
             // The row is about a student, so it belongs to the student's branch,
             // not to the actor that happened to trigger it.
             'branch_id' => (int) $student->branch_id,
-            'action' => 'sync',
+            'action' => $action,
             'payload' => ['student_id' => $student->id],
             'state' => 'pending',
-            'idempotency_key' => 'user_mapping:'.$student->id,
+            'idempotency_key' => 'user_mapping:'.$student->id.':'.$action,
         ]);
     }
 
