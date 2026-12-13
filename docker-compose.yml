@@ -77,11 +77,11 @@ x-app: &app
 services:
   app:
     <<: *app
-    container_name: ims-app
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-app
 
   queue:
     <<: *app
-    container_name: ims-queue
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-queue
     command: ["php", "artisan", "queue:work", "--sleep=1", "--tries=3", "--max-time=3600"]
     # `--max-time=3600` makes the worker exit cleanly (code 0) every hour so a
     # long-lived process cannot leak. Without a restart policy that exit would
@@ -108,7 +108,7 @@ services:
 
   scheduler:
     <<: *app
-    container_name: ims-scheduler
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-scheduler
     command: ["php", "artisan", "schedule:work"]
     # `schedule:work` is a long-lived loop that shells out to `schedule:run`
     # every minute, so the parent's args stay stable and name the loop that
@@ -123,9 +123,9 @@ services:
 
   nginx:
     image: nginx:1.27-alpine
-    container_name: ims-nginx
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-nginx
     ports:
-      - "${APP_PORT:-8080}:80"
+      - "127.0.0.1:${APP_PORT:-8080}:80"
     volumes:
       - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./public:/var/www/html/public:ro
@@ -144,7 +144,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
-    container_name: ims-postgres
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-postgres
     environment:
       POSTGRES_DB: ${DB_DATABASE:-ims}
       POSTGRES_USER: ${DB_USERNAME:-ims}
@@ -157,7 +157,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
-      - "${DB_PORT_FORWARD:-5432}:5432"
+      - "127.0.0.1:${DB_PORT_FORWARD:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-ims} -d ${DB_DATABASE:-ims}"]
       interval: 5s
@@ -167,10 +167,10 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: ims-redis
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-redis
     command: ["redis-server", "--appendonly", "no", "--maxmemory-policy", "noeviction"]
     ports:
-      - "${REDIS_PORT_FORWARD:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT_FORWARD:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -184,14 +184,14 @@ services:
     # community rebuild packages the same MinIO server. Replace it with a
     # supported build (or a managed S3 bucket) before relying on it.
     image: ghcr.io/coollabsio/minio:latest@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
-    container_name: ims-minio
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-minio
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-imsminio}
       MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-imsminio-secret}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:${PORT_9000:-9000}:9000"
+      - "127.0.0.1:${PORT_9001:-9001}:9001"
     volumes:
       - miniodata:/data
     healthcheck:
@@ -214,7 +214,7 @@ services:
   minio-init:
     # Same image, which ships the `mc` client the entrypoint below uses.
     image: ghcr.io/coollabsio/minio:latest@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
-    container_name: ims-minio-init
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-minio-init
     depends_on:
       minio:
         # The healthcheck above guarantees a responding server, so no retry loop.
@@ -230,15 +230,15 @@ services:
 
   mailpit:
     image: axllent/mailpit:latest
-    container_name: ims-mailpit
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-mailpit
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "127.0.0.1:${PORT_8025:-8025}:8025"
+      - "127.0.0.1:${PORT_1025:-1025}:1025"
     restart: unless-stopped
 
   moodle:
     image: moodlehq/moodle-php-apache:8.3
-    container_name: ims-moodle
+    container_name: ${COMPOSE_PROJECT_NAME:-ims}-moodle
     profiles: ["lms"]
     environment:
       MOODLE_DATABASE_TYPE: pgsql
@@ -253,7 +253,7 @@ services:
       MOODLE_REVERSEPROXY: "true"
       MOODLE_SSLPROXY: "false"
     ports:
-      - "${MOODLE_PORT:-8081}:80"
+      - "127.0.0.1:${MOODLE_PORT:-8081}:80"
     depends_on:
       postgres:
         condition: service_healthy

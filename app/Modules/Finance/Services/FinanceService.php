@@ -21,6 +21,7 @@ use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Models\Receipt;
 use App\Modules\Finance\Models\Refund;
 use App\Modules\Finance\Notifications\ReceiptIssuedNotification;
+use App\Modules\Finance\Support\InstallmentAging;
 use App\Modules\Finance\Support\InstallmentSchedule;
 use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Models\NotificationDelivery;
@@ -28,7 +29,6 @@ use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\SequenceAllocator;
 use App\Modules\Students\Models\Student;
 use App\Support\Money;
-use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
@@ -50,9 +50,10 @@ final class FinanceService
     public function assignFeeFor(Enrollment $enrollment): FeeAssignment
     {
         return DB::transaction(function () use ($enrollment): FeeAssignment {
-            $existing = FeeAssignment::withoutBranchScope(fn () => FeeAssignment::query()
+            $enrollment = Enrollment::query()->lockForUpdate()->findOrFail($enrollment->getKey());
+            $existing = FeeAssignment::query()
                 ->where('enrollment_id', $enrollment->getKey())
-                ->first());
+                ->first();
 
             if ($existing !== null) {
                 return $existing;
@@ -62,7 +63,6 @@ final class FinanceService
             $feeStructure = $enrollment->feeStructure;
 
             return FeeAssignment::create([
-                'branch_id' => $enrollment->branch_id,
                 'enrollment_id' => $enrollment->getKey(),
                 'fee_structure_id' => $feeStructure?->getKey(),
                 'base_paisa' => $base,
@@ -365,45 +365,56 @@ final class FinanceService
             throw new \InvalidArgumentException('Refund amount must be greater than zero.');
         }
 
-        $invoice = $payment->invoice->loadMissing('branch');
+        return DB::transaction(function () use ($payment, $amountPaisa, $reason, $requester): Refund {
+            $payment = Payment::query()->lockForUpdate()->findOrFail($payment->getKey());
+            $invoice = Invoice::query()->lockForUpdate()->findOrFail($payment->invoice_id);
 
-        if ($invoice->status !== InvoiceStatus::Paid) {
-            throw new \InvalidArgumentException('Only a paid invoice can be refunded.');
-        }
+            if ($invoice->status !== InvoiceStatus::Paid && ! ($invoice->isIssued() && $invoice->refundsSumPaisa() > 0)) {
+                throw new \InvalidArgumentException('Only a paid invoice can be refunded.');
+            }
 
-        // paidPaisa() is already net of approved refunds; subtracting them a
-        // second time would refuse a refund that is still within what is owed.
-        $outstanding = $invoice->paidPaisa();
+            // paidPaisa() is already net of approved refunds; subtracting them a
+            // second time would refuse a refund that is still within what is owed.
+            $outstanding = min($invoice->paidPaisa(), $this->refundablePaisa($payment));
 
-        if ($amountPaisa > $outstanding) {
-            throw new \InvalidArgumentException("Refund amount ({$amountPaisa}) exceeds the net paid amount ({$outstanding}).");
-        }
+            if ($amountPaisa > $outstanding) {
+                throw new \InvalidArgumentException("Refund amount ({$amountPaisa}) exceeds the net paid amount ({$outstanding}).");
+            }
 
-        // One pending refund per payment.
-        $existingPending = Refund::where('payment_id', $payment->getKey())
-            ->where('status', RefundStatus::Requested)
-            ->first();
+            // One pending refund per payment.
+            $existingPending = Refund::where('payment_id', $payment->getKey())
+                ->where('status', RefundStatus::Requested)
+                ->first();
 
-        if ($existingPending !== null) {
-            throw new \InvalidArgumentException('A pending refund already exists for this payment.');
-        }
+            if ($existingPending !== null) {
+                throw new \InvalidArgumentException('A pending refund already exists for this payment.');
+            }
 
-        if (! $requester->can('finance.refund.request')) {
-            throw new AuthorizationException('Insufficient permission to request a refund.');
-        }
+            if (! $requester->can('finance.refund.request')) {
+                throw new AuthorizationException('Insufficient permission to request a refund.');
+            }
 
-        if (! $this->withinBranch($requester, $invoice)) {
-            throw new AuthorizationException('Requester must belong to the invoice\'s branch.');
-        }
+            if (! $this->withinBranch($requester, $invoice)) {
+                throw new AuthorizationException('Requester must belong to the invoice\'s branch.');
+            }
 
-        return Refund::create([
-            'payment_id' => $payment->getKey(),
-            'branch_id' => $invoice->branch_id,
-            'amount_paisa' => $amountPaisa,
-            'reason' => $reason,
-            'status' => RefundStatus::Requested,
-            'requested_by' => $requester->getKey(),
-        ]);
+            return Refund::create([
+                'payment_id' => $payment->getKey(),
+                'branch_id' => $invoice->branch_id,
+                'amount_paisa' => $amountPaisa,
+                'reason' => $reason,
+                'status' => RefundStatus::Requested,
+                'requested_by' => $requester->getKey(),
+            ]);
+        });
+    }
+
+    private function refundablePaisa(Payment $payment): int
+    {
+        $returned = Refund::query()->where('payment_id', $payment->id)
+            ->where('status', RefundStatus::Approved)->sum('amount_paisa');
+
+        return $payment->amount_paisa - (int) $returned;
     }
 
     /**
@@ -437,8 +448,18 @@ final class FinanceService
         }
 
         return DB::transaction(function () use ($refund, $approver): Refund {
-            $payment = $refund->payment->loadMissing('invoice.branch');
-            $invoice = $payment->invoice;
+            $refund = Refund::query()->lockForUpdate()->findOrFail($refund->getKey());
+            if ($refund->status !== RefundStatus::Requested || $refund->approved_by !== null) {
+                throw new \InvalidArgumentException('The refund has already been decided.');
+            }
+            if (! $this->withinBranch($approver, $refund) || $approver->id === $refund->requested_by) {
+                throw new AuthorizationException('A different authorized approver is required.');
+            }
+            $payment = Payment::query()->lockForUpdate()->findOrFail($refund->payment_id);
+            $invoice = Invoice::query()->lockForUpdate()->findOrFail($payment->invoice_id);
+            if ($invoice->status === InvoiceStatus::Void || $refund->amount_paisa > min($invoice->paidPaisa(), $this->refundablePaisa($payment))) {
+                throw new \InvalidArgumentException('The refund exceeds the amount available.');
+            }
 
             $refund->forceFill([
                 'status' => RefundStatus::Approved,
@@ -468,7 +489,30 @@ final class FinanceService
             // Issue credit receipt.
             $this->createCreditReceipt($refund);
 
-            // The invoice becomes owed again at the refunded amount.
+            // Keep the earliest due installments funded first, just as payments do.
+            $remaining = $refund->amount_paisa;
+            $schedule = Installment::query()->where('invoice_id', $invoice->id)
+                ->orderByDesc('sequence')->lockForUpdate()->get();
+            foreach ($schedule as $installment) {
+                $released = min($remaining, $installment->paid_paisa);
+                if ($released === 0) {
+                    continue;
+                }
+                $paid = $installment->paid_paisa - $released;
+                $installment->update([
+                    'paid_paisa' => $paid,
+                    'status' => $paid > 0 ? InstallmentStatus::Partial : InstallmentStatus::Pending,
+                    'reminded_at' => null,
+                ]);
+                $remaining -= $released;
+                if ($remaining === 0) {
+                    break;
+                }
+            }
+            if ($remaining > 0 && $schedule->isNotEmpty()) {
+                throw new \LogicException('Installment totals do not match the recorded payments.');
+            }
+
             $invoice->forceFill([
                 'status' => InvoiceStatus::Issued,
             ])->save();
@@ -529,6 +573,10 @@ final class FinanceService
         }
 
         return DB::transaction(function () use ($refund, $approver): Refund {
+            $refund = Refund::query()->lockForUpdate()->findOrFail($refund->getKey());
+            if ($refund->status !== RefundStatus::Requested) {
+                throw new \InvalidArgumentException('The refund has already been decided.');
+            }
             $refund->forceFill([
                 'status' => RefundStatus::Rejected,
                 'approved_by' => $approver->getKey(),
@@ -614,7 +662,7 @@ final class FinanceService
             ->whereDate('paid_at', '<=', $toDate)
             ->sum('amount_paisa');
 
-        // Approved refunds post a debit to the refund account.
+        // Approved refunds debit revenue and credit the refund account.
         $sourceRefunds = DB::table('refunds')
             ->where('status', RefundStatus::Approved->value)
             ->whereNotNull('processed_at')
@@ -653,44 +701,18 @@ final class FinanceService
             '90+' => 0,
         ];
 
-        $invoices = Invoice::where('enrollment_id', $enrollment->getKey())
-            ->whereNotIn('status', [InvoiceStatus::Paid->value, InvoiceStatus::Void->value])
-            ->get();
+        $invoices = Invoice::query()->where('enrollment_id', $enrollment->getKey())
+            ->where('status', InvoiceStatus::Issued)->with('installments')->get();
 
         foreach ($invoices as $invoice) {
-            foreach ($invoice->installments as $installment) {
-                if ($installment->isPaid()) {
-                    continue;
-                }
+            if ($invoice->installments->isEmpty()) {
+                $buckets[InstallmentAging::bucketFor($invoice->due_date->toDateString(), now())] += $invoice->outstanding()->toPaisa();
 
-                $due = Carbon::parse($installment->due_date);
-                $ageDays = (int) abs(now()->startOfDay()->diffInDays($due->startOfDay()));
-                $open = $installment->amount_paisa - $installment->paid_paisa;
-
-                if ($ageDays <= 0) {
-                    $buckets['current'] += $open;
-                } elseif ($ageDays <= 30) {
-                    $buckets['1-30'] += $open;
-                } elseif ($ageDays <= 60) {
-                    $buckets['31-60'] += $open;
-                } elseif ($ageDays <= 90) {
-                    $buckets['61-90'] += $open;
-                } else {
-                    $buckets['90+'] += $open;
-                }
+                continue;
             }
-
-            // If the invoice was refunded, count the refunded amount as owed again.
-            // Read through the tables rather than the scoped models: the report is
-            // asked for one invoice that already names its branch.
-            $refunds = DB::table('refunds')
-                ->where('branch_id', $invoice->branch_id)
-                ->where('status', RefundStatus::Approved->value)
-                ->whereIn('payment_id', DB::table('payments')->where('invoice_id', $invoice->getKey())->select('id'))
-                ->pluck('amount_paisa');
-
-            foreach ($refunds as $refundAmount) {
-                $buckets['current'] += (int) $refundAmount;
+            foreach ($invoice->installments as $installment) {
+                $key = InstallmentAging::bucketFor($installment->due_date->toDateString(), now());
+                $buckets[$key] += max(0, $installment->amount_paisa - $installment->paid_paisa);
             }
         }
 
@@ -716,6 +738,7 @@ final class FinanceService
     {
         $existing = Receipt::withoutBranchScope(fn (): ?Receipt => Receipt::query()
             ->where('payment_id', $payment->getKey())
+            ->whereNull('refund_id')
             ->first());
 
         $receipt = $existing ?? $this->createReceipt($payment, $issuedAt);
@@ -820,7 +843,8 @@ final class FinanceService
     public function outstandingFor(Enrollment $enrollment): Collection
     {
         return Invoice::where('enrollment_id', $enrollment->getKey())
-            ->whereNotIn('status', [InvoiceStatus::Paid->value, InvoiceStatus::Void->value])
+            ->where('status', InvoiceStatus::Issued)
+            ->with('installments')
             ->get();
     }
 
@@ -830,6 +854,11 @@ final class FinanceService
         $total = 0;
 
         foreach ($this->outstandingFor($enrollment) as $invoice) {
+            if ($invoice->installments->isEmpty()) {
+                $total += $invoice->outstanding()->toPaisa();
+
+                continue;
+            }
             foreach ($invoice->installments as $installment) {
                 $total += max(0, $installment->amount_paisa - $installment->paid_paisa);
             }
@@ -840,9 +869,9 @@ final class FinanceService
 
     private function assignmentForEnrollment(int $enrollmentId): FeeAssignment
     {
-        $assignment = FeeAssignment::withoutBranchScope(fn () => FeeAssignment::query()
+        $assignment = FeeAssignment::query()
             ->where('enrollment_id', $enrollmentId)
-            ->first());
+            ->first();
 
         if ($assignment === null) {
             throw new \RuntimeException('No fee assignment exists for this enrollment.');

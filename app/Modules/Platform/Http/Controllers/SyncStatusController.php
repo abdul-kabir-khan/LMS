@@ -72,7 +72,7 @@ final class SyncStatusController extends Controller
             'succeededCount',
             'failedCount',
             'failedEnrolments',
-            'age'
+            'age',
         ));
     }
 }

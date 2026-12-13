@@ -23,16 +23,21 @@
                     {{ config('app.name') }}
                 </a>
 
-                <nav class="flex items-center gap-2 text-sm" aria-label="{{ __('ui.nav.primary') }}">
+                <nav class="flex flex-wrap items-center gap-2 text-sm" aria-label="{{ __('ui.nav.primary') }}">
                     <a href="{{ route('catalog.index') }}" class="rounded-md px-3 py-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
                         {{ __('ui.nav.catalog') }}
                     </a>
+                    <a href="{{ route('contact.create') }}" class="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-100">{{ __('public.contact.title') }}</a>
+                    @guest
                     <a href="{{ route('applicant.register') }}" class="rounded-md px-3 py-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
                         {{ __('ui.nav.apply') }}
                     </a>
-                    <a href="{{ route('health') }}" class="rounded-md px-3 py-2 text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
-                        {{ __('ui.nav.status') }}
-                    </a>
+                    <a href="{{ route('login') }}" class="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-100">{{ __('ui.applicant.sign_in') }}</a>
+                    @else
+                        @if(auth()->user()->hasRole('applicant'))
+                            <a href="{{ route('applicant.status') }}" class="rounded-md px-3 py-2 text-emerald-800">{{ __('public.status') }}</a>
+                        @endif
+                    @endguest
                     {{-- The queue of failed Moodle syncs, for the roles that may
                          act on them; nobody else sees a link to a 403. --}}
                     @can('learning.sync.retry')
@@ -55,7 +60,8 @@
         <footer class="border-t border-slate-200 bg-white">
             <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-6 py-6 text-sm text-slate-500">
                 <p>&copy; {{ date('Y') }} {{ config('app.name') }}</p>
-                <p>{{ __('ui.footer.locale_notice') }}</p>
+                <a class="hover:underline" href="{{ route('about') }}">{{ __('public.about') }}</a>
+                <a class="hover:underline" href="{{ route('faq') }}">{{ __('public.faq') }}</a>
             </div>
         </footer>
     </body>

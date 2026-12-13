@@ -154,6 +154,10 @@ class Invoice extends Model
      */
     public function refundsSumPaisa(): int
     {
+        if (array_key_exists('approved_refunds_paisa', $this->attributes)) {
+            return (int) $this->attributes['approved_refunds_paisa'];
+        }
+
         // Through the payments join both tables carry `amount_paisa`, so the
         // column has to say which one it means.
         return (int) $this->refunds()

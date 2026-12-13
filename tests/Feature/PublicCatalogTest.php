@@ -100,6 +100,19 @@ final class PublicCatalogTest extends TestCase
             ->assertSee($this->branch->name);
     }
 
+    public function test_the_catalog_filters_can_be_shared_as_a_url(): void
+    {
+        $course = Course::factory()->published()->create([
+            'branch_id' => $this->branch->id, 'mode' => 'online', 'level' => 'beginner', 'duration_weeks' => 8,
+        ]);
+        $other = Course::factory()->published()->create([
+            'branch_id' => $this->branch->id, 'mode' => 'physical', 'level' => 'beginner', 'duration_weeks' => 8,
+            'program_id' => $course->program_id,
+        ]);
+        $this->get(route('catalog.index', ['mode' => 'online', 'weeks' => 8, 'program' => $course->program_id, 'level' => 'beginner']))
+            ->assertOk()->assertSee($course->name)->assertDontSee($other->name);
+    }
+
     public function test_an_unknown_slug_returns_not_found(): void
     {
         $this->get(route('catalog.show', ['slug' => 'does-not-exist']))->assertNotFound();

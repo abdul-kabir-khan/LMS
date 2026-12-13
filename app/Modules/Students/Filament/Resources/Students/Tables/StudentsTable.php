@@ -31,7 +31,9 @@ class StudentsTable
                     ->label(__('academics.student.full_name'))
                     ->state(fn (Student $record): string => $record->fullName())
                     ->description(fn (Student $record): ?string => $record->phone)
-                    ->searchable(['first_name', 'last_name'])
+                    ->searchable(auth()->user()?->hasAnyRole(['super_admin', 'branch_admin', 'admission_officer'])
+                        ? ['first_name', 'last_name', 'email', 'cnic']
+                        : ['first_name', 'last_name'])
                     ->sortable(),
 
                 TextColumn::make('phone')

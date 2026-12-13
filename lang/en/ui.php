@@ -19,6 +19,8 @@ return [
         'apply' => 'Apply',
         'status' => 'System status',
         'integration_issues' => 'Integration issues',
+        'audit' => 'Audit log',
+        'action' => 'Action',
         'portal' => 'Staff portal',
     ],
 
@@ -94,9 +96,9 @@ return [
 
     'home' => [
         'title' => 'Home',
-        'eyebrow' => 'Institute Management System',
-        'heading' => 'One platform for admissions, academics and finance.',
-        'intro' => 'The institute platform brings applications, enrolment, fees, attendance, examinations and learning together, while Moodle handles course delivery.',
+        'eyebrow' => 'Computer training',
+        'heading' => 'Find your next computer course',
+        'intro' => 'Explore online and classroom courses, compare fees and apply for a place. You can return to your account to check your application and respond to an offer.',
         'browse_courses' => 'Browse courses',
         'staff_login' => 'Open staff portal',
         'health' => 'View system status',

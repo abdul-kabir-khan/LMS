@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Finance\Support;
 
-use App\Modules\Finance\Enums\InvoiceStatus;
 use App\Modules\Finance\Enums\LedgerAccount;
-use App\Modules\Finance\Models\Payment;
-use App\Modules\Finance\Models\Refund;
+use App\Modules\Finance\Services\FinanceService;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Reconciles the append-only ledger against authoritative source records
@@ -31,54 +28,22 @@ final class LedgerReconciliation
         $from ??= now()->startOfMonth();
         $to ??= now();
 
-        // --- Ledger source totals per account ---
+        // Match the staff report's branch scope, dates and source transactions.
+        $report = app(FinanceService::class)->ledgerReport($from, $to, $branchId === null ? null : (int) $branchId);
         $ledgerCredits = [];
         $ledgerDebits = [];
-
-        foreach (LedgerAccount::cases() as $account) {
-            $acct = $account->value;
-            $query = DB::table('ledger_entries')
-                ->where('account', $acct)
-                ->whereBetween('entry_date', [$from->toDateString(), $to->toDateString()]);
-
-            if ($branchId !== null) {
-                // ledger_entries has no branch_id; scope via the source records.
-                $paymentIds = Payment::where('branch_id', $branchId)->pluck('id')->all();
-                $refundIds = Refund::where('branch_id', $branchId)->pluck('id')->all();
-
-                $query->where(function ($q) use ($paymentIds, $refundIds) {
-                    $q->where(function ($q) use ($paymentIds) {
-                        $q->where('reference_type', Payment::class)
-                            ->whereIn('reference_id', $paymentIds);
-                    })->orWhere(function ($q) use ($refundIds) {
-                        $q->where('reference_type', Refund::class)
-                            ->whereIn('reference_id', $refundIds);
-                    });
-                });
-            }
-
-            $ledgerCredits[$acct] = (int) $query->sum('credit_paisa');
-            $ledgerDebits[$acct] = (int) (clone $query)->sum('debit_paisa');
+        foreach ($report['accounts'] as $account => $totals) {
+            $ledgerCredits[$account] = $totals['credit'];
+            $ledgerDebits[$account] = $totals['debit'];
         }
 
-        // --- Source-of-truth totals per account ---
-        $sourceCredits = [];
-        $sourceDebits = [];
-
-        $paymentQuery = Payment::query()
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
-            ->whereHas('invoice', fn ($q) => $q->whereNotIn('status', [InvoiceStatus::Paid->value, InvoiceStatus::Void->value]))
-            ->whereHas('invoice', fn ($q) => $q->whereBetween('paid_at', [$from->toDateString(), $to->toDateString()]));
-
-        $sourceCredits[LedgerAccount::FeeRevenue->value] = (int) $paymentQuery->sum('amount_paisa');
-
-        $refundQuery = Refund::query()
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
-            ->where('status', 'approved')
-            ->whereNotNull('processed_at')
-            ->whereBetween('processed_at', [$from->toDateString(), $to->toDateString()]);
-
-        $sourceDebits[LedgerAccount::Refund->value] = (int) $refundQuery->sum('amount_paisa');
+        // One receipt credits revenue. Each approved refund debits revenue
+        // and credits the refund account, so both legs must be present.
+        $sourceCredits = [
+            LedgerAccount::FeeRevenue->value => $report['collections'],
+            LedgerAccount::Refund->value => $report['refunds'],
+        ];
+        $sourceDebits = [LedgerAccount::FeeRevenue->value => $report['refunds']];
 
         // --- Variance ---
         $variances = [];

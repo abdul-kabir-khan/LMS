@@ -11,9 +11,6 @@
 
 @section('content')
     <div class="max-w-2xl">
-        {{-- First created a 500-level error because the offer notifications were being queued on the wrong model.
-            @see https://github.com/imeshi/ims/pull/2190
-        --}}
         @if (session('status'))
             <p class="mb-6 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                 {{ session('status') }}
@@ -41,6 +38,10 @@
                 <dd class="mt-1 text-sm font-medium text-emerald-700">{{ __('ui.applicant.verified') }}</dd>
             </div>
         </dl>
+
+        @if ($student)
+            @include('applicant.enrollments')
+        @endif
 
         @if ($application !== null)
             <section class="mt-8 rounded-xl border border-slate-200 bg-white p-6">

@@ -6,6 +6,10 @@ namespace App\Modules\Admissions\Http\Controllers;
 
 use App\Modules\Admissions\Models\Applicant;
 use App\Modules\Admissions\Models\Application;
+use App\Modules\Finance\Enums\InvoiceStatus;
+use App\Modules\Finance\Enums\RefundStatus;
+use App\Modules\Finance\Models\Invoice;
+use App\Modules\Students\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -42,7 +46,29 @@ class ApplicantStatusController
                 ->update(['applicant_viewed_at' => now()]);
         }
 
+        // Conversion links the existing account. Never infer ownership from a name or email.
+        $student = Student::query()
+            ->where('user_id', $user->id)
+            ->where('branch_id', $user->branch_id)
+            ->with('enrollments.batch.course')
+            ->first();
+
+        $invoices = $student === null ? collect() : Invoice::query()
+            ->where('branch_id', $student->branch_id)
+            ->whereIn('enrollment_id', $student->enrollments->modelKeys())
+            ->whereIn('status', [InvoiceStatus::Issued, InvoiceStatus::Paid])
+            ->with(['installments', 'payments.receipts.refund'])
+            ->withSum('payments', 'amount_paisa')
+            ->withSum([
+                'refunds as approved_refunds_paisa' => fn ($query) => $query->where('refunds.status', RefundStatus::Approved),
+            ], 'refunds.amount_paisa')
+            ->latest('id')
+            ->get()
+            ->groupBy('enrollment_id');
+
         return view('applicant.status', [
+            'student' => $student,
+            'invoices' => $invoices,
             'user' => $user,
             'applicant' => $applicant,
             'application' => $application,

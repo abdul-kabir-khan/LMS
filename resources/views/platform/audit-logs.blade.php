@@ -32,8 +32,12 @@
                 <label class="block text-sm font-medium mb-2">Date To</label>
                 <input type="date" name="date_to" value="{{ request('date_to') }}" class="mt-1 block w-full rounded border px-3 py-2">
             </div>
-            <div class="md:col-span-2">
-                <button type="submit" class="btn btn-primary w-full">Search</button>
+            <label class="block text-sm font-medium">
+                {{ __('ui.nav.action') }}
+                <input type="text" name="action" value="{{ request('action') }}" class="mt-2 block w-full rounded border px-3 py-2">
+            </label>
+            <div class="self-end">
+                <button type="submit" class="w-full rounded bg-emerald-700 px-4 py-2 font-medium text-white">Search</button>
             </div>
         </form>
     </div>
@@ -68,6 +72,7 @@
             </tbody>
         </table>
     </div>
+    {{ $auditLogs->links() }}
     @else
     <div class="py-12 text-center text-slate-500">
         <p>No audit logs found matching your criteria.</p>

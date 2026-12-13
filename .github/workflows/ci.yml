@@ -29,6 +29,9 @@ jobs:
           coverage: none
           tools: composer:v2
 
+      - name: Check PHP syntax before package discovery
+        run: git ls-files -z '*.php' ':!*.blade.php' | xargs -0 -n1 -P4 php -n -l > /dev/null
+
       - name: Cache Composer packages
         uses: actions/cache@v4
         with:

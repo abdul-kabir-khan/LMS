@@ -12,6 +12,10 @@
         </testsuite>
     </testsuites>
     <php>
+        <env name="APP_ENV" value="testing" force="true"/>
+        <server name="APP_ENV" value="testing"/>
+        <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+        <server name="BCRYPT_ROUNDS" value="4"/>
         <!-- Tests run against an in-memory database. Without this they inherit
              the developer's sqlite file and RefreshDatabase wipes it.
 `force` matters: without it PHPUnit leaves an existing environment

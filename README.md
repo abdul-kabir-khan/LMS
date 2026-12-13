@@ -11,6 +11,14 @@ A student should never need to know which subsystem serves a feature.
 
 ## Status
 
+**Windows demonstration running locally** · [Open the site](http://localhost:8082) or [sign in as staff](http://localhost:8082/admin). The [short guide](docs/START_HERE.md) covers startup, accounts, local mail and a sample admission. This installation is for evaluation with sample data.
+
+The current work restores application startup, contact and FAQ pages, filtered course listings, branch-based CSV imports, held-seat checks, audit filtering and refund reconciliation. Converted applicants can view courses, balances and their next installment. Moodle SSO and the real payment provider remain offline. See the [completion plan](docs/COMPLETION_PLAN.md) and [requirements tracker](docs/REQUIREMENTS_TRACKER.md) for the original review at `db63eb3` and remaining work.
+
+### Earlier milestones
+
+The following table records earlier reports. The local build includes additional work described above.
+
 | Item | State |
 |---|---|
 | Phase 0 — Discovery and architecture | **Complete** (2026-11-11) |
@@ -48,7 +56,50 @@ Architecture and technology decisions are recorded in `docs/DECISIONS.md`. Treat
 
 Rationale for each choice is in `docs/ARCHITECTURE.md` §3 and `docs/DECISIONS.md`.
 
-## Running locally
+## Running the prepared Windows installation
+
+Start Docker Desktop, then double-click **Start LMS2.cmd**. The launcher checks the services without reseeding or changing accounts. Use `& '.\Start LMS2.cmd' --check` in PowerShell to check without opening a browser. The staff site uses port 8082 and the Mailpit inbox uses 8026. This checkout uses isolated project and volume names to coexist with the older IMS installation.
+
+The Windows override runs a snapshot to limit filesystem overhead. Rebuild after changing PHP, templates, translations or routes. The default profile in the next section uses bind mounts instead. For this configured profile run these commands from LMS2 in PowerShell.
+
+```powershell
+npm.cmd run build
+docker compose build app
+docker compose up -d --no-build --wait nginx queue scheduler mailpit
+```
+
+For a new Windows setup, install the locked dependencies, configure a private .env including the app key, administrator credentials and storage settings, then use the following extra settings. Use a unique project name and free ports. The launcher expects these exact values.
+
+```dotenv
+COMPOSE_PROJECT_NAME=lms2
+COMPOSE_FILE=docker-compose.yml;docker-compose.windows.yml
+APP_PORT=8082
+DB_PORT_FORWARD=55432
+REDIS_PORT_FORWARD=56379
+PORT_9000=19000
+PORT_9001=19001
+PORT_8025=8026
+PORT_1025=11025
+MOODLE_PORT=8083
+MOODLE_BASE_URL=
+```
+
+Build the PHP base with `docker build --target runtime -t ims/app:dev .` if absent. Populate the external dependencies volume once from a clean Composer install. On a dependency update, populate a fresh volume and switch the override to it before restarting the services. Keep the database and storage volumes.
+
+```powershell
+New-Item -ItemType Directory -Force .tools | Out-Null
+tar.exe -cf .tools/lms2-vendor.tar vendor
+docker volume create lms2_vendor
+docker run --rm --user root --volume "lms2_vendor:/opt/vendor" --volume "${PWD}/.tools:/setup:ro" ims/app:dev sh -c 'tar -xf /setup/lms2-vendor.tar -C /opt && test -f /opt/vendor/autoload.php'
+npm.cmd run build
+docker compose build app
+docker compose up -d --no-build
+docker compose exec app php artisan migrate --seed
+```
+
+Run the seed step only on a new demo database. For an existing installation apply pending migrations with `docker compose exec app php artisan migrate` after a backup. Keep `.env` private.
+
+## Standard development setup (without the Windows override)
 
 Requires Docker Desktop. The whole stack — app, nginx, queue worker, scheduler, PostgreSQL, Redis, MinIO and Mailpit — starts with one command:
 
@@ -111,7 +162,7 @@ That run uses a dedicated `ims_test` database (`TEST_DATABASE` overrides the nam
 
 ## Next Step
 
-Finish Phase 4 in `docs/ROADMAP.md`: installment scheduling, one live gateway provider (merchant onboarding can start in parallel), and the daily ledger reconciliation job with its variance report. Then the room-clash detection left in Phase 2.1 and the remaining Phase 3 items.
+Start with [recovery and verification](docs/COMPLETION_PLAN.md#2-first-work-week-and-recovery-gate). Recheck the foundation and admissions gates, then complete Phase 4 with end-to-end payment and reconciliation evidence.
 
 ## PHPUnit Environment Configuration
 

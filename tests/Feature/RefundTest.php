@@ -21,6 +21,8 @@ use App\Modules\Finance\Models\Payment;
 use App\Modules\Finance\Models\Receipt;
 use App\Modules\Finance\Models\Refund;
 use App\Modules\Finance\Services\FinanceService;
+use App\Modules\Finance\Support\InstallmentAging;
+use App\Modules\Finance\Support\LedgerReconciliation;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
@@ -629,7 +631,56 @@ final class RefundTest extends TestCase
         $this->assertSame($second->id, $invoice->payments()->latest('id')->value('id'), 'The later instalment is untouched.');
     }
 
-    private function invoice(Branch $branch, int $totalPaisa = 5_000_000): Invoice
+    public function test_the_daily_close_matches_installments_after_a_refund_and_repayment(): void
+    {
+        $branch = $this->branch();
+        $invoice = $this->invoice($branch, 1_200_000, 3);
+        $finance = app(FinanceService::class);
+        $requester = $this->userWithRole('accountant', $branch);
+        $approver = $this->userWithRole('accountant', $branch);
+        $finance->recordPayment($invoice, 400_000, PaymentMethod::Cash, $requester, reference: 'CASH');
+        $online = $finance->recordPayment($invoice, 800_000, PaymentMethod::Gateway, reference: 'WEB', gatewayTxnId: 'WEB');
+        $refund = $finance->requestRefund($online, 100_000, 'Partial refund', $requester);
+        $stale = $refund->fresh();
+        $finance->approveRefund($refund, $approver);
+
+        $this->assertSame([400_000, 400_000, 300_000], $invoice->installments()->pluck('paid_paisa')->all());
+        $this->assertSame(100_000, $finance->outstandingPaisaFor($invoice->enrollment));
+        $this->assertSame(100_000, $finance->agingReport($invoice->enrollment)['current']);
+        $this->assertSame(100_000, InstallmentAging::forBranch($branch->id, now())['total']['amount_paisa']);
+        $report = LedgerReconciliation::reconcile((string) $branch->id);
+        $this->assertFalse($report['any_variance']);
+        $this->assertSame(1_200_000, $report['source_credits']['fee_revenue']);
+        $this->assertSame(100_000, $report['source_credits']['refund']);
+        $this->assertSame(100_000, $report['source_debits']['fee_revenue']);
+        $finance->recordPayment($invoice, 100_000, PaymentMethod::Cash, $requester, reference: 'REPAY');
+        $this->assertSame(0, $finance->outstandingPaisaFor($invoice->enrollment));
+        $this->artisan('finance:reconcile --json')->assertSuccessful();
+        $this->expectException(\InvalidArgumentException::class);
+        $finance->approveRefund($stale, $approver);
+    }
+
+    public function test_an_unmatched_ledger_credit_is_reported_only_for_its_branch(): void
+    {
+        $branch = $this->branch();
+        $other = $this->branch('OTHER');
+        $payment = $this->payment($branch);
+        LedgerEntry::create([
+            'entry_date' => now()->toDateString(),
+            'account' => LedgerAccount::FeeRevenue,
+            'credit_paisa' => 123,
+            'debit_paisa' => 0,
+            'reference_type' => $payment->getMorphClass(),
+            'reference_id' => $payment->id,
+        ]);
+        $this->assertFalse(LedgerReconciliation::reconcile((string) $other->id)['any_variance']);
+        $report = LedgerReconciliation::reconcile((string) $branch->id);
+        $this->assertTrue($report['any_variance']);
+        $this->assertSame(123, $report['variances'][0]['credit_variance_paisa']);
+        $this->artisan('finance:reconcile --json')->assertExitCode(1);
+    }
+
+    private function invoice(Branch $branch, int $totalPaisa = 5_000_000, int $count = 1): Invoice
     {
         $course = Course::factory()->create(['branch_id' => $branch->id, 'fee_total_paisa' => $totalPaisa]);
 
@@ -654,7 +705,7 @@ final class RefundTest extends TestCase
         $finance = app(FinanceService::class);
         $finance->assignFeeFor($enrollment);
 
-        return $finance->generateInvoice($enrollment);
+        return $finance->generateInvoice($enrollment, installmentCount: $count);
     }
 
     private function payment(Branch $branch, int $totalPaisa = 5_000_000): Payment

@@ -352,6 +352,8 @@ final class MoodleProvisioningOutboxTest extends TestCase
         $student->update(['status' => StudentStatus::Withdrawn]);
         $student->update(['status' => StudentStatus::Active]);
 
+        (new ProcessOutboxJob)->handle();
+
         $enrolments = Http::recorded()
             ->filter(fn (array $pair): bool => ($pair[0]['wsfunction'] ?? '') === 'enrol_manual_enrol_users')
             ->count();
@@ -412,8 +414,9 @@ final class MoodleProvisioningOutboxTest extends TestCase
         $row = Outbox::query()->where('entity_type', 'user_mapping')->sole();
 
         $this->assertSame('retrying', $row->state, 'timeout should trigger a retry');
-        $this->assertStringContainsString('timeout', strtolower($row->last_error ?? ''), 'error message should mention timeout');
-        $this->assertLessThan(10, $row->retry_count, 'retry count should be limited');
+        $this->assertStringContainsString('HTTP 504', $row->last_error);
+        $this->assertSame(1, $row->retry_count);
+        $this->assertTrue($row->next_attempt_at->isFuture());
     }
 
     /** Failure injection: Moodle authentication error.
@@ -431,9 +434,12 @@ final class MoodleProvisioningOutboxTest extends TestCase
 
         $row = Outbox::query()->where('entity_type', 'user_mapping')->sole();
 
-        $this->assertSame('failed', $row->state, 'auth error should mark the row as failed');
-        $this->assertStringContainsString('auth', strtolower($row->last_error ?? ''), 'error message should mention authentication');
-        Http::assertNothingSent();
+        $this->assertSame('retrying', $row->state);
+        $this->assertStringContainsString('HTTP 401', $row->last_error);
+        $this->assertSame(1, $row->retry_count);
+        $this->assertDatabaseCount('lrn_user_mappings', 0);
+        Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'core_user_create_users');
+        Http::assertNotSent(fn (Request $request): bool => $request['wsfunction'] === 'enrol_manual_enrol_users');
     }
 
     /** Failure injection: Moodle enrolment unenrol fails.
@@ -445,8 +451,7 @@ final class MoodleProvisioningOutboxTest extends TestCase
 
         [$student, $batch] = $this->mappedBatch();
 
-        // First create the user
-        app(LearningService::class)->provisionStudent($student);
+        $enrollment = app(EnrollmentService::class)->enroll($student, $batch);
         (new ProcessOutboxJob)->handle();
 
         // Then withdraw the student
@@ -458,8 +463,10 @@ final class MoodleProvisioningOutboxTest extends TestCase
             ->where('entity_type', 'enrollment_revocation')
             ->sole();
 
-        $this->assertSame('succeeded', $revocation->state, 'revocation should complete even on partial failure');
-        $this->assertSame('enrollment_revocation:'.$student->id, $revocation->idempotency_key);
+        $this->assertSame('retrying', $revocation->state);
+        $this->assertSame(Outbox::PRIORITY_URGENT, $revocation->priority);
+        $this->assertStringContainsString('HTTP 500', $revocation->last_error);
+        $this->assertSame('enrollment_revocation:'.$enrollment->id, $revocation->idempotency_key);
     }
 
     /** Failure injection: Moodle course not found during push.
@@ -471,14 +478,14 @@ final class MoodleProvisioningOutboxTest extends TestCase
 
         [$student, $batch] = $this->mappedBatch();
 
-        app(LearningService::class)->provisionStudent($student);
-
-        $push = Outbox::query()->where('entity_type', 'enrollment_push')->sole();
+        app(EnrollmentService::class)->enroll($student, $batch);
 
         (new ProcessOutboxJob)->handle();
 
+        $push = Outbox::query()->where('entity_type', 'enrollment_push')->sole();
         $this->assertSame('retrying', $push->state, 'course error should trigger a retry');
-        $this->assertLessThan(5, $push->retry_count, 'retry count should be limited');
+        $this->assertSame(1, $push->retry_count);
+        $this->assertStringContainsString('HTTP 404', $push->last_error);
     }
 
     /** A Batch with a mapped Moodle course and a student enrolled nowhere yet.
@@ -560,6 +567,7 @@ final class MoodleProvisioningOutboxTest extends TestCase
         Http::fake(function (Request $request) {
             return match ($request['wsfunction'] ?? '') {
                 'enrol_manual_unenrol_users' => Http::response(['error' => 'unenrol failed'], 500),
+                'core_user_create_users' => Http::response([['id' => 77]]),
                 default => Http::response([], 200),
             };
         });
@@ -571,6 +579,7 @@ final class MoodleProvisioningOutboxTest extends TestCase
         Http::fake(function (Request $request) {
             return match ($request['wsfunction'] ?? '') {
                 'enrol_manual_enrol_users' => Http::response(['error' => 'course not found'], 404),
+                'core_user_create_users' => Http::response([['id' => 77]]),
                 default => Http::response([], 200),
             };
         });

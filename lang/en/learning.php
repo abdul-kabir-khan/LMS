@@ -30,7 +30,7 @@ return [
         // Sync status labels (used in mapping index table).
         'sync_pending' => 'Pending',
         'sync_succeeded' => 'Succeeded',
-        'sync_failed' => 'Failed',",
+        'sync_failed' => 'Failed',
 
         // Index.
         'index_title' => 'Moodle course mappings',

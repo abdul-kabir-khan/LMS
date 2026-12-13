@@ -55,6 +55,7 @@ final class LrnCourseMapping extends Model
     {
         $this->forceFill([
             'sync_status' => 'succeeded',
+            'reason' => null,
             'last_sync_at' => now(),
         ])->save();
     }

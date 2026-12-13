@@ -29,6 +29,13 @@ final class ReceiptDownloadController
             abort(404);
         }
 
+        if ($request->routeIs('applicant.receipts.download')) {
+            $student = $receipt->payment?->invoice?->enrollment?->student;
+            $user = $request->user();
+            abort_unless($user !== null && $user->isActive() && $student !== null
+                && $student->user_id === $user->id && $student->branch_id === $user->branch_id, 404);
+        }
+
         $file = $receipt->pdfFile;
 
         abort_if($file === null, 404);

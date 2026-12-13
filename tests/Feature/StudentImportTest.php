@@ -7,7 +7,7 @@ namespace Tests\Feature;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Students\Models\Student;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
@@ -19,18 +19,43 @@ final class StudentImportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutMiddleware(PreventRequestForgery::class);
+        $this->seed(RolesAndPermissionsSeeder::class);
     }
 
-    protected function tearDown(): void
+    private function manager(Branch $branch): User
     {
-        parent::tearDown();
+        return User::factory()->create(['branch_id' => $branch->id])->assignRole('branch_admin');
+    }
+
+    public function test_only_active_authorized_staff_can_import(): void
+    {
+        $branch = Branch::factory()->create();
+        $this->get(route('students.import'))->assertRedirect(route('login'));
+        $this->post(route('students.import.store'))->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create(['branch_id' => $branch->id]))
+            ->post(route('students.import.store'))->assertForbidden();
+        $staff = $this->manager($branch);
+        $this->actingAs($staff)->get(route('students.import'))->assertOk();
+        $staff->forceFill(['status' => 'disabled'])->save();
+        $this->post(route('students.import.store'))->assertForbidden();
+        $this->assertDatabaseCount('students', 0);
+    }
+
+    public function test_a_mixed_branch_file_is_rejected_before_any_writes(): void
+    {
+        $branch = Branch::factory()->create();
+        $foreign = Branch::factory()->create();
+        $file = UploadedFile::fake()->createWithContent('students.csv',
+            "branch_id,first_name,last_name,email\n{$branch->id},Ali,Khan,a@example.test\n{$foreign->id},Sara,Khan,b@example.test\n");
+        $this->actingAs($this->manager($branch))->post(route('students.import.store'), ['file' => $file])
+            ->assertNotFound();
+        $this->assertDatabaseCount('students', 0);
     }
 
     public function test_a_good_file_creates_every_student_it_lists(): void
     {
         $branch = Branch::factory()->create();
-        $user = User::factory()->create(['branch_id' => $branch->id]);
+        $user = $this->manager($branch);
 
         $this->actingAs($user)
             ->post(route('students.import.store'), [
@@ -65,7 +90,7 @@ final class StudentImportTest extends TestCase
     public function test_a_duplicate_email_inside_the_file_skips_the_second_row(): void
     {
         $branch = Branch::factory()->create();
-        $user = User::factory()->create(['branch_id' => $branch->id]);
+        $user = $this->manager($branch);
 
         $this->actingAs($user)
             ->post(route('students.import.store'), [
@@ -88,7 +113,7 @@ final class StudentImportTest extends TestCase
             'branch_id' => $branch->id,
             'email' => 'known@example.test',
         ]);
-        $user = User::factory()->create(['branch_id' => $branch->id]);
+        $user = $this->manager($branch);
 
         $this->actingAs($user)
             ->post(route('students.import.store'), [
@@ -102,14 +127,14 @@ final class StudentImportTest extends TestCase
         $this->assertTrue(
             Student::query()->where('email', 'known@example.test')->exists(),
         );
-        // And there should still be only the original student + any from good import
-        // But since each test starts fresh with RefreshDatabase, we just verify the existing one persists
+        $this->assertDatabaseCount('students', 1);
+        $this->assertSame(1, session('import_results')['skipped']);
     }
 
     public function test_a_bad_date_skips_only_that_row(): void
     {
         $branch = Branch::factory()->create();
-        $user = User::factory()->create();
+        $user = $this->manager($branch);
 
         $this->actingAs($user)
             ->post(route('students.import.store'), [
@@ -124,9 +149,8 @@ final class StudentImportTest extends TestCase
             Student::query()->where('email', 'good@example.test')->exists(),
         );
         $importResults = session('import_results', []);
-        // Just verify the test ran without error - the exact error message depends on controller implementation
-        $this->assertArrayHasKey('created', $importResults);
-        $this->assertArrayHasKey('skipped', $importResults);
+        $this->assertSame(1, $importResults['created']);
+        $this->assertSame(1, $importResults['skipped']);
     }
 
     /**

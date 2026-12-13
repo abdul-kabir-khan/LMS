@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Admissions\Http\Controllers;
 
+use App\Modules\Platform\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,7 +29,12 @@ final class ApplicantSessionController
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+        // Staff must enter through the panel's MFA challenge, including dual-role accounts.
+        if (! Auth::attemptWhen(
+            $credentials,
+            fn (User $user): bool => $user->isActive() && $user->hasRole('applicant') && ! $user->hasAnyRole(User::STAFF_ROLES),
+            $request->boolean('remember'),
+        )) {
             throw ValidationException::withMessages([
                 'email' => __('ui.applicant.invalid_credentials'),
             ]);

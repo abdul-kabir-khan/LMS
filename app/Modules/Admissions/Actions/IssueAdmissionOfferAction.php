@@ -5,16 +5,13 @@ declare(strict_types=1);
 namespace App\Modules\Admissions\Actions;
 
 use App\Modules\Academics\Enums\BatchStatus;
-use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Models\Batch;
-use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Admissions\Enums\ApplicationStatus;
 use App\Modules\Admissions\Models\Application;
 use App\Modules\Admissions\Models\Offer;
 use App\Modules\Admissions\Notifications\OfferIssuedNotification;
 use App\Modules\Platform\Models\User;
 use Carbon\CarbonInterface;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -107,40 +104,17 @@ final class IssueAdmissionOfferAction
             ]);
         }
 
-        if (! in_array($batch->status, [BatchStatus::Planned, BatchStatus::Active], true)) {
+        if (! $batch->branch?->is_active || ! in_array($batch->status, [BatchStatus::Planned, BatchStatus::Active], true)) {
             throw ValidationException::withMessages([
                 'batch_id' => __('admissions.offer.batch_closed'),
             ]);
         }
 
         // A capacity of zero means "no limit", matching Batch::remainingSeats().
-        if ($batch->capacity > 0 && $this->seatsTaken($batch) >= $batch->capacity) {
+        if (! $batch->hasSeats()) {
             throw ValidationException::withMessages([
                 'batch_id' => __('admissions.offer.batch_full'),
             ]);
         }
-    }
-
-    /**
-     * Seats spoken for: the active enrolments plus the offers that are still
-     * holding one. An offer that has run out of time holds nothing, even before
-     * the expiry job has cleared its flag.
-     */
-    private function seatsTaken(Batch $batch): int
-    {
-        $enrolled = Enrollment::query()
-            ->where('batch_id', $batch->getKey())
-            ->where('status', EnrollmentStatus::Active)
-            ->count();
-
-        $held = Offer::query()
-            ->where('batch_id', $batch->getKey())
-            ->where('seat_held', true)
-            ->where(function (Builder $query): void {
-                $query->whereNotNull('accepted_at')->orWhere('expires_at', '>', now());
-            })
-            ->count();
-
-        return $enrolled + $held;
     }
 }

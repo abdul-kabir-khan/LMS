@@ -10,10 +10,10 @@ use App\Modules\Finance\Enums\InvoiceStatus;
 use App\Modules\Finance\Filament\Resources\Invoices\InvoiceResource;
 use App\Modules\Finance\Models\Invoice;
 use Filament\Actions\Action;
-use Filament\Actions\CreateAction;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Support\Facades\Gate;
 
 class ListInvoices extends ListRecords
 {
@@ -22,10 +22,11 @@ class ListInvoices extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            CreateAction::make()
+            // Raw invoice creation is disabled. This action derives the invoice from the enrollment.
+            Action::make('issueInvoice')
                 ->label(__('finance.invoice.issue'))
-                ->visible(fn (): bool => auth()->user()?->can('finance.invoice.manage') === true)
-                ->form(fn (): array => [
+                ->authorize(fn (): bool => Gate::allows('create', Invoice::class))
+                ->schema(fn (): array => [
                     Select::make('enrollment_id')
                         ->label(__('finance.invoice.enrollment'))
                         ->options(fn (): array => $this->enrollmentsWithoutInvoice())
@@ -48,8 +49,9 @@ class ListInvoices extends ListRecords
                         ->helperText(__('finance.invoice.installments_hint')),
                 ])
                 ->action(function (array $data): void {
+                    Gate::authorize('create', Invoice::class);
                     /** @var Enrollment $enrollment */
-                    $enrollment = Enrollment::withoutBranchScope(fn () => Enrollment::query()->findOrFail($data['enrollment_id']));
+                    $enrollment = Enrollment::query()->findOrFail($data['enrollment_id']);
 
                     try {
                         $invoice = app(CreateInvoicingForEnrollmentAction::class)->handle(
@@ -72,7 +74,7 @@ class ListInvoices extends ListRecords
 
             Action::make('refreshEnrollmentList')
                 ->label(__('finance.invoice.refresh_list'))
-                ->action(fn () => $this->refresh()),
+                ->action(fn () => $this->resetTable()),
         ];
     }
 
@@ -86,6 +88,7 @@ class ListInvoices extends ListRecords
         $branchId = auth()->user()?->branch_id;
 
         return Enrollment::query()
+            ->with(['student', 'batch'])
             ->when($branchId !== null && ! auth()->user()?->isSuperAdmin(), fn ($q) => $q->where('branch_id', $branchId))
             ->whereDoesntHave('invoice', fn ($q) => $q->whereIn('status', [InvoiceStatus::Issued->value, InvoiceStatus::Paid->value, InvoiceStatus::Void->value]))
             ->orderBy('id')
