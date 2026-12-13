@@ -16,6 +16,8 @@ Next verify the complete flow with institute staff using sample data, complete t
 | Staff and student flow | ApplicationConversionTest uses the staff panel to issue a three-part invoice and record cash, then checks the balance, paid status, approval by a different user, original and credit receipts, a successful PDF download, unsigned-link rejection and denial to another student. |
 | Build | Vite and static analysis passed. All 433 PHP files outside Blade parsed. Repository-wide Pint still flags brace formatting in the applied 2026_12_13_000001 OIDC migration. The project rules prohibit editing applied migrations. |
 
+The applied OIDC migration now has a byte-for-byte regression test against revision db63eb3. Pint leaves that single file untouched. All migrations still run during database tests.
+
 These checks cover local operation and automated workflows. Institute acceptance, a real Moodle connection and provider tests remain outstanding. The original review follows.
 
 This review covers `main` at `db63eb3`. Use the [requirements tracker](REQUIREMENTS_TRACKER.md) to assign work and attach evidence, the [requirements](REQUIREMENTS.md) for exact acceptance criteria and the [roadmap](ROADMAP.md) for historical milestones. This plan proposes work and estimates. It does not change accepted [decisions](DECISIONS.md) or [launch scope](../PROJECT.md).
