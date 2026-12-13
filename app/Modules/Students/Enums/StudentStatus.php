@@ -43,8 +43,13 @@ enum StudentStatus: string implements HasColor, HasLabel
     }
 
     /**
-     * `graduated`, `withdrawn` and `dismissed` are terminal: the record stays as
-     * history and a returning student is admitted again as a new record.
+     * `graduated` is terminal: a graduate who returns is admitted again as a new
+     * record.
+     *
+     * `withdrawn` and `dismissed` may move back to `active`. A reinstatement
+     * keeps the same record, with its enrolments, invoices and history, and
+     * clears the Moodle suspension — otherwise the student comes back and the
+     * account stays blocked.
      *
      * @return list<self>
      */
@@ -53,7 +58,8 @@ enum StudentStatus: string implements HasColor, HasLabel
         return match ($this) {
             self::Active => [self::OnHold, self::Graduated, self::Withdrawn, self::Dismissed],
             self::OnHold => [self::Active, self::Withdrawn, self::Dismissed],
-            self::Graduated, self::Withdrawn, self::Dismissed => [],
+            self::Withdrawn, self::Dismissed => [self::Active],
+            self::Graduated => [],
         };
     }
 

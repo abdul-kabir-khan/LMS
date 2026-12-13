@@ -89,7 +89,7 @@ admissions decides one.
 | `student_guardians` | student_id, guardian_id, is_primary |
 | `student_documents` | student_id, file_id, document_type, expires_at, verified_by |
 
-Student status machine: `active → on_hold → active`, `active → graduated`, `active/on_hold → withdrawn`, `→ dismissed`. Transitions are explicit actions, never free-form status writes.
+Student status machine: `active → on_hold → active`, `active → graduated`, `active/on_hold → withdrawn`, `→ dismissed`, and `withdrawn/dismissed → active` as a reinstatement on the same record. `graduated` is terminal: a graduate who returns is admitted again as a new record. Transitions are explicit actions, never free-form status writes.
 
 ### 3.4 Academics (`aca_`)
 

@@ -89,6 +89,14 @@ final class StudentEnrollmentTest extends TestCase
 
         $student->transitionTo(StudentStatus::Withdrawn);
 
+        // Reinstatement keeps the record: its enrolments, invoices and history
+        // still belong to it.
+        $student->transitionTo(StudentStatus::Active);
+        $this->assertSame(StudentStatus::Active, $student->refresh()->status);
+
+        $student->transitionTo(StudentStatus::Graduated);
+
+        // Graduating is final; a returning graduate is a new record.
         $this->expectException(ValidationException::class);
         $student->transitionTo(StudentStatus::Active);
     }

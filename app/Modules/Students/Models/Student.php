@@ -143,7 +143,8 @@ class Student extends Model
 
     /**
      * Status changes are explicit moves (DATA_MODEL.md §3.3). Anything else is
-     * rejected, so a withdrawn student cannot silently become active again.
+     * rejected, so a withdrawn student returns only through the reinstate
+     * transition, never by a free-form status write.
      */
     public function transitionTo(StudentStatus $target): void
     {

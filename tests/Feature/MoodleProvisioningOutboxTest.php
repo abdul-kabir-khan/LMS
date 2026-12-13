@@ -14,11 +14,17 @@ use App\Modules\Learning\Models\LrnUserMapping;
 use App\Modules\Learning\Services\LearningService;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\Outbox;
+use App\Modules\Platform\Models\User;
+use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Enums\StudentStatus;
+use App\Modules\Students\Filament\Resources\Students\Pages\EditStudent;
 use App\Modules\Students\Models\Student;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -240,6 +246,98 @@ final class MoodleProvisioningOutboxTest extends TestCase
         Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'core_user_update_users'
             && (int) ($request['users'][0]['id'] ?? 0) === 77
             && (int) ($request['users'][0]['suspended'] ?? 0) === 1);
+
+        $this->assertSame(0, Outbox::query()->whereIn('state', ['pending', 'retrying'])->count());
+    }
+
+    public function test_a_reinstated_student_is_unsuspended_in_moodle(): void
+    {
+        $this->fakeMoodle();
+
+        [$student] = $this->mappedBatch();
+        LrnUserMapping::recordForStudent((int) $student->id, 4242, $student->branch_id)->markSynced();
+
+        $student->update(['status' => StudentStatus::Withdrawn]);
+        $student->update(['status' => StudentStatus::Active]);
+
+        $rows = Outbox::query()
+            ->where('entity_type', 'user_mapping')
+            ->orderBy('id')
+            ->get();
+
+        $this->assertSame(['suspend', 'restore'], $rows->pluck('action')->all());
+        $this->assertSame('user_mapping:'.$student->id.':restore', $rows[1]->idempotency_key);
+
+        (new ProcessOutboxJob)->handle();
+
+        $flags = Http::recorded()
+            ->filter(fn (array $pair): bool => ($pair[0]['wsfunction'] ?? '') === 'core_user_update_users')
+            ->map(fn (array $pair): int => (int) ($pair[0]['users'][0]['suspended'] ?? -1))
+            ->values()
+            ->all();
+
+        $this->assertSame([1, 0], $flags, 'the flag is set, then cleared, in that order');
+        $this->assertSame(0, Outbox::query()->whereIn('state', ['pending', 'retrying'])->count());
+    }
+
+    public function test_a_branch_admin_reinstates_a_withdrawn_student_from_the_panel(): void
+    {
+        $this->fakeMoodle();
+
+        $this->seed(RolesAndPermissionsSeeder::class);
+        app(BranchContext::class)->clear();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        [$student] = $this->mappedBatch();
+        LrnUserMapping::recordForStudent((int) $student->id, 4242, $student->branch_id)->markSynced();
+        $student->update(['status' => StudentStatus::Withdrawn]);
+
+        $admin = User::factory()->create(['branch_id' => $student->branch_id]);
+        $admin->assignRole('branch_admin');
+
+        // The panel sets this per request; a Livewire test calls the page directly.
+        app(BranchContext::class)->set($student->branch_id);
+        $this->actingAs($admin);
+
+        Livewire::test(EditStudent::class, ['record' => $student->getRouteKey()])
+            ->fillForm(['status' => StudentStatus::Active->value])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(StudentStatus::Active, $student->refresh()->status, 'the panel offers the move, so it saves');
+
+        $rows = Outbox::query()->where('entity_type', 'user_mapping')->orderBy('id')->get();
+
+        $this->assertSame(['suspend', 'restore'], $rows->pluck('action')->all());
+
+        (new ProcessOutboxJob)->handle();
+
+        $flags = Http::recorded()
+            ->filter(fn (array $pair): bool => ($pair[0]['wsfunction'] ?? '') === 'core_user_update_users')
+            ->map(fn (array $pair): int => (int) ($pair[0]['users'][0]['suspended'] ?? -1))
+            ->values()
+            ->all();
+
+        $this->assertSame([1, 0], $flags, 'the account is blocked, then cleared, after the reinstatement');
+
+        app(BranchContext::class)->clear();
+    }
+
+    public function test_a_dismissed_student_who_returns_is_unsuspended(): void
+    {
+        $this->fakeMoodle();
+
+        [$student] = $this->mappedBatch();
+        LrnUserMapping::recordForStudent((int) $student->id, 4242, $student->branch_id)->markSynced();
+
+        $student->update(['status' => StudentStatus::Dismissed]);
+        $student->update(['status' => StudentStatus::Active]);
+
+        (new ProcessOutboxJob)->handle();
+
+        Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'core_user_update_users'
+            && (int) ($request['users'][0]['id'] ?? 0) === 4242
+            && (int) ($request['users'][0]['suspended'] ?? -1) === 0);
 
         $this->assertSame(0, Outbox::query()->whereIn('state', ['pending', 'retrying'])->count());
     }

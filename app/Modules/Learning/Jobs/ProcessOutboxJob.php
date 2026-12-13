@@ -364,7 +364,8 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
 
         match ($action) {
             'sync' => $this->syncMoodleUser($student, $moodle),
-            'suspend' => $this->suspendMoodleUser($student, $moodle),
+            'suspend' => $this->setMoodleSuspension($student, $moodle, 1),
+            'restore' => $this->setMoodleSuspension($student, $moodle, 0),
             default => throw new RuntimeException(
                 "No user_mapping handler for action [{$action}]; the row was not delivered.",
             ),
@@ -432,14 +433,14 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * Block a withdrawn or dismissed student's Moodle sign-in.
+     * Set or clear a student's Moodle suspension.
      *
      * The user-level `suspended` flag is one half of a full block; the other is
      * the per-enrolment status, which the revocation rows set (docs §3.4). A
-     * student with no mapping has no account, so there is nothing to suspend:
-     * the row is done, not failed.
+     * student with no mapping has no account, so there is nothing to suspend or
+     * restore: the row is done, not failed.
      */
-    private function suspendMoodleUser(Student $student, MoodleWebService $moodle): void
+    private function setMoodleSuspension(Student $student, MoodleWebService $moodle, int $suspended): void
     {
         $mapping = LrnUserMapping::byImsStudentId((int) $student->id);
 
@@ -450,7 +451,7 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
         $moodle->call('core_user_update_users', [
             'users' => [[
                 'id' => $mapping->moodle_user_id,
-                'suspended' => 1,
+                'suspended' => $suspended,
             ]],
         ]);
 

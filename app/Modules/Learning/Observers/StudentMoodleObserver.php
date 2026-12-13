@@ -39,11 +39,21 @@ final class StudentMoodleObserver
             return;
         }
 
+        $learning = app(LearningService::class);
+
+        // A record that leaves `withdrawn` or `dismissed` for `active` may sign
+        // in again, so the suspension is cleared. That move is the staff
+        // reinstatement on the student form.
+        if (
+            $student->status === StudentStatus::Active
+            && in_array($this->previousStatus($student), [StudentStatus::Withdrawn, StudentStatus::Dismissed], true)
+        ) {
+            $learning->restoreMoodleUser($student);
+        }
+
         if (! in_array($student->status, [StudentStatus::Withdrawn, StudentStatus::Dismissed], true)) {
             return;
         }
-
-        $learning = app(LearningService::class);
 
         // Unenrolment alone still leaves the account able to sign in and open
         // the dashboard, so the account itself is blocked as well (docs §3.4:
@@ -53,5 +63,11 @@ final class StudentMoodleObserver
         $student->enrollments()
             ->where('status', EnrollmentStatus::Active->value)
             ->each(fn (Enrollment $enrollment): bool => $learning->revokeEnrolledStudent($enrollment));
+    }
+
+    /** The status this save replaced, read raw so the enum cast cannot hide it. */
+    private function previousStatus(Student $student): ?StudentStatus
+    {
+        return StudentStatus::tryFrom((string) $student->getRawOriginal('status'));
     }
 }

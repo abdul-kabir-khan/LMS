@@ -241,6 +241,17 @@ final class LearningService
     }
 
     /**
+     * Queue the clearing of a student's Moodle suspension.
+     *
+     * A record that leaves `withdrawn` or `dismissed` for `active` must be able
+     * to sign in again, or the student comes back and Moodle still blocks them.
+     */
+    public function restoreMoodleUser(Student $student): void
+    {
+        $this->queueStudentAccount($student, 'restore');
+    }
+
+    /**
      * One row about a student's Moodle account.
      *
      * The key carries the action, so a pending sync row cannot stand in for a
