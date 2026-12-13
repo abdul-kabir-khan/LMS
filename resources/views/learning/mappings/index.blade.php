@@ -4,7 +4,7 @@
 <div class="mx-auto max-w-4xl p-6">
     <div class="mb-6 flex items-center justify-between">
         <h1 class="text-2xl font-bold">{{ __('learning.mapping.index_title') }}</h1>
-        <a href="{{ route('learning.mappings.create') }}" class="btn btn-primary">{{ __('learning.mapping.new') }}</a>
+        <a href="{{ route('learning.mappings.create') }}" class="rounded-lg bg-emerald-700 px-4 py-2 text-white">{{ __('learning.mapping.new') }}</a>
     </div>
 
     @if (session('status'))
@@ -18,12 +18,12 @@
             <table class="min-w-full rounded overflow-hidden">
                 <thead class="bg-slate-100">
                     <tr>
-                        <th class="p-3 text-start text-xs font-medium capitalize">Branch</th>
-                        <th class="p-3 text-start text-xs font-medium capitalize">Moodle Course</th>
-                        <th class="p-3 text-start text-xs font-medium capitalize">Fee Structure</th>
-                        <th class="p-3 text-start text-xs font-medium capitalize">Sync Status</th>
-                        <th class="p-3 text-start text-xs font-medium capitalize">Last Sync</th>
-                        <th class="p-3 text-start text-xs font-medium capitalize">Actions</th>
+                        <th class="p-3 text-start text-xs font-medium capitalize">{{ __('learning.mapping.branch') }}</th>
+                        <th class="p-3 text-start text-xs font-medium capitalize">{{ __('learning.mapping.moodle_course') }}</th>
+                        <th class="p-3 text-start text-xs font-medium capitalize">{{ __('learning.mapping.fee_structure') }}</th>
+                        <th class="p-3 text-start text-xs font-medium capitalize">{{ __('learning.mapping.sync_status') }}</th>
+                        <th class="p-3 text-start text-xs font-medium capitalize">{{ __('learning.mapping.last_sync') }}</th>
+                        <th class="p-3 text-start text-xs font-medium capitalize">{{ __('learning.mapping.actions') }}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -34,7 +34,7 @@
                                 <span class="font-medium">{{ $mapping->moodle_course_id }}</span>
                                 @if ($mapping->moodle_category_code)
                                     <br>
-                                    <small class="text-muted-foreground">Category: {{ $mapping->moodle_category_code }}</small>
+                                    <small class="text-muted-foreground">{{ __('learning.mapping.moodle_category_code') }} · {{ $mapping->moodle_category_code }}</small>
                                 @endif
                             </td>
                             <td class="p-3">
@@ -46,14 +46,17 @@
                                         <span class="inline-flex items-center rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-800">
                                             {{ __('learning.mapping.sync_pending') }}
                                         </span>
+                                        @break
                                     @case('succeeded')
                                         <span class="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
                                             {{ __('learning.mapping.sync_succeeded') }}
                                         </span>
+                                        @break
                                     @case('failed')
                                         <span class="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">
                                             {{ __('learning.mapping.sync_failed') }}
                                         </span>
+                                        @break
                                     @default
                                         <span class="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                                             {{ $mapping->sync_status }}
@@ -68,25 +71,11 @@
                                 @endif
                             </td>
                             <td class="p-3">
-                                <div class="flex space-x-2">
+                                <div class="flex gap-2">
                                     <a href="{{ route('learning.mappings.edit', $mapping) }}"
-                                       class="underline text-primary hover:text-secondary">
+                                       class="text-emerald-800 underline">
                                         {{ __('learning.mapping.edit') }}
                                     </a>
-                                    @if ($mapping->sync_status !== 'pending')
-                                        <form method="POST"
-                                              action="{{ route('learning.mappings.sync-status', $mapping) }}"
-                                              onsubmit="return confirm('{{ __('learning.mapping.sync_status_update_confirm') }}')"
-                                              class="inline">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button type="submit"
-                                                    class="underline text-danger hover:text-secondary text-xs"
-                                                    title="{{ __('learning.mapping.sync_status_update') }}">
-                                                {{ __('learning.mapping.update_status') }}
-                                            </button>
-                                        </form>
-                                    @endif
                                 </div>
                             </td>
                         </tr>

@@ -19,15 +19,23 @@ use App\Modules\Admissions\Enums\DecisionReason;
 use App\Modules\Admissions\Models\Applicant;
 use App\Modules\Admissions\Models\Application;
 use App\Modules\Admissions\Models\Offer;
+use App\Modules\Finance\Enums\PaymentMethod;
+use App\Modules\Finance\Filament\Resources\Invoices\Pages\ListInvoices;
+use App\Modules\Finance\Models\Invoice;
+use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -142,6 +150,64 @@ final class ApplicationConversionTest extends TestCase
 
         $this->assertSame(ApplicationStatus::Converted, $this->application->refresh()->status);
         $this->assertFalse($offer->refresh()->seat_held, 'The enrollment owns the seat, so the offer no longer holds it.');
+    }
+
+    public function test_only_the_converted_account_sees_its_installments_and_refund_adjusted_balance(): void
+    {
+        config(['institute.documents_disk' => 'local']);
+        Storage::fake('local');
+        FeeStructure::factory()->create([
+            'course_id' => $this->course->id,
+            'version' => 1,
+            'total_paisa' => 1_200_000,
+            'effective_from' => now()->toDateString(),
+        ]);
+        $this->acceptOffer($this->offer());
+        $enrollment = Enrollment::query()->sole();
+        $this->actingAs($this->applicantUser)->get(route('applicant.status'))
+            ->assertOk()->assertSee($enrollment->student->student_no)->assertSee(__('student_account.awaiting'));
+
+        $finance = app(FinanceService::class);
+        $collector = User::factory()->create(['branch_id' => $this->branch->id])->assignRole('accountant');
+        $approver = User::factory()->create(['branch_id' => $this->branch->id])->assignRole('accountant');
+        $this->actingAs($collector);
+        Livewire::test(ListInvoices::class)
+            ->callAction('issueInvoice', ['enrollment_id' => $enrollment->id, 'installments' => 3])
+            ->assertHasNoActionErrors();
+        $invoice = Invoice::query()->sole();
+        $this->assertCount(3, $invoice->installments);
+        Livewire::test(ListInvoices::class)
+            ->callAction(TestAction::make('recordPayment')->table($invoice), [
+                'amount_rupees' => '4000',
+                'method' => PaymentMethod::Cash->value,
+                'paid_at' => now()->toDateString(),
+                'reference' => 'ACCOUNT',
+            ])->assertHasNoActionErrors();
+        $this->assertSame(400_000, $invoice->fresh()->paidPaisa());
+        $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()->assertSee('8,000')->assertSee('4,000');
+        $this->actingAs($collector);
+        $payment = $finance->recordPayment($invoice, 800_000, PaymentMethod::Cash, $collector, reference: 'BALANCE');
+        $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()->assertSee(__('student_account.settled'));
+        $this->actingAs($collector);
+        $refund = $finance->requestRefund($payment, 100_000, 'Correction', $collector);
+        $this->actingAs($approver);
+        $approved = $finance->approveRefund($refund, $approver);
+        Livewire::test(ListInvoices::class)
+            ->callAction(TestAction::make('issueReceipt')->table($invoice))
+            ->assertHasNoActionErrors();
+        $receipt = $payment->receipts()->whereNull('refund_id')->sole();
+        $url = URL::temporarySignedRoute('applicant.receipts.download', now()->addMinutes(10), ['receipt' => $receipt]);
+        $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()
+            ->assertSee($invoice->number)
+            ->assertSee($receipt->number)->assertSee($approved->receipt->number)
+            ->assertSee('11,000')->assertSee('1,000');
+        $this->get($url)->assertDownload($receipt->number.'.pdf');
+        $this->get(route('applicant.receipts.download', $receipt))->assertForbidden();
+
+        $other = User::factory()->create(['branch_id' => $this->branch->id])->assignRole('applicant');
+        $this->actingAs($other)->get(route('applicant.status'))->assertOk()
+            ->assertDontSee($invoice->number)->assertDontSee($enrollment->student->student_no);
+        $this->get($url)->assertNotFound();
     }
 
     public function test_conversion_can_be_rerun_without_creating_a_second_student_or_enrollment(): void

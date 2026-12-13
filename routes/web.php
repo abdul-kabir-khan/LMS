@@ -25,6 +25,7 @@ use App\Modules\Students\Http\Controllers\StudentImportController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('home'))->name('home');
+Route::view('/about', 'about')->name('about');
 
 // Public catalog: published courses only (ROADMAP Phase 3).
 Route::get('/catalog', [PublicCatalogController::class, 'index'])->name('catalog.index');
@@ -32,7 +33,7 @@ Route::get('/catalog/{slug}', [PublicCatalogController::class, 'show'])->name('c
 
 // Contact and FAQ (FR-WEB-05).
 Route::get('/contact', [EnquiryController::class, 'create'])->name('contact.create');
-Route::post('/contact', [EnquiryController::class, 'store'])->name('contact.store');
+Route::post('/contact', [EnquiryController::class, 'store'])->middleware('throttle:10,1')->name('contact.store');
 
 // FAQ page.
 Route::get('/faq', [EnquiryController::class, 'faq'])->name('faq');
@@ -42,7 +43,7 @@ Route::get('/faq', [EnquiryController::class, 'faq'])->name('faq');
 // panel permissions and never sees another branch's data.
 Route::middleware('guest')->group(function (): void {
     Route::get('/apply', [ApplicantRegistrationController::class, 'create'])->name('applicant.register');
-    Route::post('/apply', [ApplicantRegistrationController::class, 'store'])->name('applicant.register.store');
+    Route::post('/apply', [ApplicantRegistrationController::class, 'store'])->middleware('throttle:10,1')->name('applicant.register.store');
 
     // Named `login` so the `auth` middleware has somewhere to send guests.
     Route::get('/apply/login', [ApplicantSessionController::class, 'create'])->name('login');
@@ -58,6 +59,10 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/apply/status', ApplicantStatusController::class)
         ->middleware('verified')
         ->name('applicant.status');
+
+    Route::get('/apply/receipts/{receipt}', ReceiptDownloadController::class)
+        ->middleware(['verified', 'signed', SetBranchContext::class])
+        ->name('applicant.receipts.download');
 
     Route::get('/apply/application', [ApplicantApplicationController::class, 'create'])
         ->middleware('verified')
@@ -152,8 +157,10 @@ Route::get('/documents/{document}/download', StudentDocumentDownloadController::
     ->name('student-documents.download');
 
 // Student bulk import (FR-ADM-10, P2).
-Route::get('/students/import', [StudentImportController::class, 'create'])->name('students.import');
-Route::post('/students/import', [StudentImportController::class, 'store'])->name('students.import.store');
+Route::middleware(['auth', SetBranchContext::class, 'can:students.student.create'])->group(function (): void {
+    Route::get('/students/import', [StudentImportController::class, 'create'])->name('students.import');
+    Route::post('/students/import', [StudentImportController::class, 'store'])->name('students.import.store');
+});
 
 // Application documents are private in the same way: the admissions queue hands
 // its officers expiring signed links, and nothing is publicly reachable.
@@ -166,279 +173,3 @@ Route::get('/documents/application/{document}/download', ApplicationDocumentDown
 Route::get('/receipts/{receipt}/download', ReceiptDownloadController::class)
     ->middleware(['signed', SetBranchContext::class])
     ->name('receipts.download');
-
-// OIDC Single Sign-On (ROADMAP Phase 5)
-// OAuth2/OIDC callback for Moodle SSO with audit logging
-// Refactored OIDC callback route - ticket resolved once, duplicate checks removed, error messages standardized
-
-Route::get('/oauth/moodle-login/callback', function () {
-    // 1. Resolve ticket once at the start
-    $ticket = request('ticket') ?? session('moodle_oidc_ticket');
-
-    // 2. Early return for missing ticket
-    if (! $ticket) {
-        Log::channel('single')->warning('OIDC callback: missing ticket', [
-            'ip' => request()->ip(),
-            'user_agent' => request()->header('User-Agent'),
-        ]);
-        return redirect()->route('home')->with('error', 'Missing OIDC ticket');
-    }
-
-    // 3. Check session expiry
-    $expiresAt = session('moodle_oidc_expires', 0);
-    if (now()->timestamp > $expiresAt) {
-        session()->forget('moodle_oidc_ticket');
-        Log::channel('single')->warning('OIDC callback: session expired', [
-            'ip' => request()->ip(),
-            'expires_at' => $expiresAt,
-        ]);
-        return redirect()->route('home')->with('error', 'Session expired - please log in again');
-    }
-
-    // 4. Validate session data
-    $student = session('moodle_oidc_student') ?? null;
-    $course = session('moodle_oidc_course') ?? null;
-    if (! $student || ! $course) {
-        session()->forget('moodle_oidc_ticket');
-        Log::channel('single')->warning('OIDC callback: invalid session data', [
-            'ip' => request()->ip(),
-            'student' => $student ?? 'none',
-            'course' => $course ?? 'none',
-        ]);
-        return redirect()->route('home')->with('error', 'Invalid session data - please try logging in again');
-    }
-
-    // 5. Continue with introspection, user creation, and Moodle login
-    $moodleConfig = config('moodle.oidc');
-    $branch = app('Site\Setting\BranchContext::class')->id();
-    $branchOidcConfig = \App\Modules\Platform\Models\BranchOidcConfig::where('branch_id', $branch)->first();
-    if ($branchOidcConfig) {
-        $issuer = $branchOidcConfig->issuer ?? config('moodle.oidc.issuer');
-        $clientId = $branchOidcConfig->client_id ?? config('moodle.oidc.client_id');
-        $clientSecret = $branchOidcConfig->client_secret ?? config('moodle.oidc.client_secret');
-        $redirectUri = $branchOidcConfig->redirect_uri ?? config('moodle.oidc.redirect_uri');
-        $scope = $branchOidcConfig->scope ?? config('moodle.oidc.scope');
-        $tokenExpiry = $branchOidcConfig->token_expiry ?? config('moodle.oidc.token_expiry');
-    } else {
-        $issuer = config('moodle.oidc.issuer') ?? env('MOODLE_OIDC_ISSUER', '');
-        $clientId = config('moodle.oidc.client_id') ?? env('MOODLE_OIDC_CLIENT_ID', '');
-        $clientSecret = config('moodle.oidc.client_secret') ?? env('MOODLE_OIDC_CLIENT_SECRET', '');
-        $redirectUri = config('moodle.oidc.redirect_uri') ?? env('MOODLE_OIDC_REDIRECT_URI', url('/oauth/moodle-login/callback'));
-        $scope = config('moodle.oidc.scope') ?? env('MOODLE_OIDC_SCOPE', 'openid profile');
-        $tokenExpiry = config('moodle.oidc.token_expiry') ?? env('MOODLE_OIDC_TOKEN_EXPIRY', 300);
-    }
-
-    if ($issuer && $clientId && $clientSecret) {
-        $introspectionUrl = $issuer.'/token/introspect';
-        $auth = base64_encode("$clientId:$clientSecret");
-        $headers = [
-            'Authorization: Basic ' . $auth,
-            'Content-Type: application/x-www-form-urlencoded',
-        ];
-        $payload = http_build_query(['ticket' => $ticket, 'token' => $ticket]);
-        try {
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $introspectionUrl);
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-            curl_setopt($ch, CURLOPT_POST, true);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-            curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-            $response = curl_exec($ch);
-            curl_close($ch);
-            if ($response === false) { throw new Exception('Provider unreachable'); }
-            $data = json_decode($response, true);
-            if (json_last_error() !== JSON_ERROR_NONE || !$data || !$data['active']) {
-                $errorMsg = 'Invalid authentication ticket';
-                if ($data && isset($data['error'])) {
-                    $errorMsg = 'Authentication failed: ' . $data['error'];
-                } elseif ($data && isset($data['error_description'])) {
-                    $errorMsg = 'Authentication failed: ' . $data['error_description'];
-                }
-                session()->forget('moodle_oidc_ticket');
-                return redirect()->route('home')->with('error', $errorMsg);
-            }
-            $userId = $data['sub'] ?? $student;
-            $userName = $data['name'] ?? $student;
-            $userEmail = $data['email'] ?? null;
-            $user = \Illuminate\Support\Facades\User::where('email', $userEmail)->first();
-            if (!$user) {
-                $user = \Illuminate\Support\Facades\User::create([
-                    'name' => $userName,
-                    'email' => $userEmail,
-                    'password' => Hash::make(Str::random(16)),
-                    'email_verified_at' => now(),
-                ]);
-            }
-            Auth::login($user, true);
-            $moodleLoginUrl = $issuer.'/login?destination=moodle/course/'.$course.'&user='.$userId.'&ticket='.$ticket;
-            return redirect()->away($moodleLoginUrl);
-        } catch (Exception $e) {
-            session()->forget('moodle_oidc_ticket');
-            Log::channel('single')->error('OIDC callback: provider error', [
-                'ip' => request()->ip(),
-                'error' => $e->getMessage(),
-            ]);
-            $errorMsg = 'Provider unavailable - could not reach authentication service';
-            if (str_contains($e->getMessage(), 'cURL error')) {
-                $errorMsg = 'Authentication service unreachable - Moodle OIDC provider is temporarily unavailable. Please try again in a few minutes.';
-            }
-            return redirect()->route('home')->with('error', $errorMsg);
-        }
-    }
-
-    // Fallback when no OIDC credentials configured
-    $moodleLoginUrl = $issuer.'/login?destination=moodle/course/'.$course.'&user='.$student.'&ticket='.$ticket;
-    return redirect()->away($moodleLoginUrl);
-});
-Route::post('/tests/oidc/mock-introspect', function (Request $request) {
-    $ticket = $request->input('ticket');
-
-    if (! $ticket) {
-        return response()->json(['active' => false, 'error' => 'missing_ticket'], 400);
-    }
-
-    $scenarios = [
-        'valid-ticket' => ['active' => true, 'sub' => 'user-123', 'name' => 'Test Student', 'email' => 'test@example.com'],
-        'expired-ticket' => ['active' => false, 'error' => 'ticket expired'],
-        'invalid-ticket' => ['active' => false, 'error' => 'invalid ticket'],
-        'no-user-ticket' => ['active' => true, 'sub' => null, 'name' => null, 'email' => null],
-    ];
-
-    $scenario = $ticket ?? 'valid-ticket';
-    $response = $scenarios[$scenario] ?? $scenarios['valid-ticket'];
-
-    return response()->json($response);
-});
-
-// Admin: OIDC configuration helper (global)
-Route::middleware(['auth', 'can:platform.admin'])->group(function (): void {
-    Route::get('/admin/oidc-config', function () {
-        $moodleConfig = config('moodle.oidc');
-        $envValues = [
-            'issuer' => env('MOODLE_OIDC_ISSUER', ''),
-            'client_id' => env('MOODLE_OIDC_CLIENT_ID', ''),
-            'client_secret' => env('MOODLE_OIDC_CLIENT_SECRET', ''),
-            'redirect_uri' => env('MOODLE_OIDC_REDIRECT_URI', url('/oauth/moodle-login/callback')),
-            'scope' => env('MOODLE_OIDC_SCOPE', 'openid profile'),
-            'token_expiry' => env('MOODLE_OIDC_TOKEN_EXPIRY', 300),
-        ];
-        return view('admin.oidc-config', ['moodleConfig' => $moodleConfig, 'envValues' => $envValues]);
-    })->name('admin.oidc-config');
-
-    Route::post('/admin/oidc-config', function () {
-        $validated = request()->validate([
-            'MOODLE_OIDC_ISSUER' => ['required', 'string', 'regex:^https?://'],
-            'MOODLE_OIDC_CLIENT_ID' => ['required', 'string', 'min:1'],
-            'MOODLE_OIDC_CLIENT_SECRET' => ['required', 'string', 'min:1'],
-            'MOODLE_OIDC_REDIRECT_URI' => [
-                'required',
-                'url',
-                function (\$attribute, \$value, \$fail) use (\$validated) {
-                    \$issuer = \$validated['MOODLE_OIDC_ISSUER'] ?? '';
-                    if (\$issuer && \$value) {
-                        \$issuerUrl = parse_url(\$issuer, PHP_URL_SCHEME) . '://' . parse_url(\$issuer, PHP_URL_HOST);
-                        \$redirectUrl = parse_url(\$value, PHP_URL_SCHEME) . '://' . parse_url(\$value, PHP_URL_HOST);
-                        if (\$issuerUrl !== \$redirectUrl) {
-                            \$fail('Redirect URI must match issuer URL host.');
-                        }
-                    }
-                },
-            ],
-            'MOODLE_OIDC_SCOPE' => 'string',
-            'MOODLE_OIDC_TOKEN_EXPIRY' => 'integer',
-        ]);
-        $envPath = base_path('.env');
-        if (file_exists($envPath)) {
-            $envContent = file_get_contents($envPath);
-            foreach ($validated as $key => $value) {
-                $envVar = 'MOODLE_OIDC_' . strtoupper(str_replace(['_', '-'], ['_', '_'], $key));
-                $pattern = '/' . preg_quote($envVar . '=.*/', 'D') . '/';
-                $replacement = $envVar . '=' . $value;
-                $envContent = preg_replace($pattern, $replacement, $envContent);
-            }
-            file_put_contents($envPath, $envContent);
-        }
-        return back()->with('success', 'OIDC configuration saved successfully')->with('envValues', $validated);
-    });
-
-    // Branch-scoped OIDC configuration
-    Route::middleware(['can:platform.branch.manage'])->group(function (): void {
-        Route::get('/admin/branch/{branch}/oidc-config', function (\App\Modules\Platform\Models\Branch $branch) {
-            $branchOidcConfig = \App\Modules\Platform\Models\BranchOidcConfig::where('branch_id', $branch->id)->first();
-            $envValues = [
-                'issuer' => $branchOidcConfig?->issuer ?? env('MOODLE_OIDC_ISSUER', ''),
-                'client_id' => $branchOidcConfig?->client_id ?? env('MOODLE_OIDC_CLIENT_ID', ''),
-                'client_secret' => $branchOidcConfig?->client_secret ?? env('MOODLE_OIDC_CLIENT_SECRET', ''),
-                'redirect_uri' => $branchOidcConfig?->redirect_uri ?? env('MOODLE_OIDC_REDIRECT_URI', url('/oauth/moodle-login/callback')),
-                'scope' => $branchOidcConfig?->scope ?? env('MOODLE_OIDC_SCOPE', 'openid profile'),
-                'token_expiry' => $branchOidcConfig?->token_expiry ?? env('MOODLE_OIDC_TOKEN_EXPIRY', 300),
-                'branch' => $branch,
-            ];
-            return view('admin.branch-oidc-config', ['branch' => $branch, 'envValues' => $envValues]);
-        })->name('admin.branch-oidc-config');
-
-        Route::post('/admin/branch/{branch}/oidc-config', function (\App\Modules\Platform\Models\Branch $branch, $request) {
-            $validated = $request->validate([
-                'MOODLE_OIDC_ISSUER' => 'required|string',
-                'MOODLE_OIDC_CLIENT_ID' => 'required|string',
-                'MOODLE_OIDC_CLIENT_SECRET' => 'required|string',
-                'MOODLE_OIDC_REDIRECT_URI' => 'required|url',
-                'MOODLE_OIDC_SCOPE' => 'string',
-                'MOODLE_OIDC_TOKEN_EXPIRY' => 'integer',
-            'MOODLE_OIDC_ISSUER' => ['required', 'string', 'regex:^https?://'],
-            'MOODLE_OIDC_CLIENT_ID' => ['required', 'string', 'min:1'],
-            'MOODLE_OIDC_CLIENT_SECRET' => ['required', 'string', 'min:1'],
-            'MOODLE_OIDC_REDIRECT_URI' => [
-                'required',
-                'url',
-                function (\$attribute, \$value, \$fail) use (\$validated) {
-                    \$issuer = \$validated['MOODLE_OIDC_ISSUER'] ?? '';
-                    if (\$issuer && \$value) {
-                        \$issuerUrl = parse_url(\$issuer, PHP_URL_SCHEME) . '://' . parse_url(\$issuer, PHP_URL_HOST);
-                        \$redirectUrl = parse_url(\$value, PHP_URL_SCHEME) . '://' . parse_url(\$value, PHP_URL_HOST);
-                        if (\$issuerUrl !== \$redirectUrl) {
-                            \$fail('Redirect URI must match issuer URL host.');
-                        }
-                    }
-                },
-            ],
-            'MOODLE_OIDC_SCOPE' => 'string',
-            'MOODLE_OIDC_TOKEN_EXPIRY' => 'integer',
-                    'scope' => $validated['MOODLE_OIDC_SCOPE'],
-                    'token_expiry' => $validated['MOODLE_OIDC_TOKEN_EXPIRY'],
-                ]
-            );
-            $branchOidcConfig->update([
-                'issuer' => $validated['MOODLE_OIDC_ISSUER'],
-                'client_id' => $validated['MOODLE_OIDC_CLIENT_ID'],
-                'client_secret' => $validated['MOODLE_OIDC_CLIENT_SECRET'],
-                'redirect_uri' => $validated['MOODLE_OIDC_REDIRECT_URI'],
-                'scope' => $validated['MOODLE_OIDC_SCOPE'],
-                'token_expiry' => $validated['MOODLE_OIDC_TOKEN_EXPIRY'],
-            ]);
-            return back()->with('success', 'Branch OIDC configuration saved for branch ' . $branch->code)->with('envValues', $validated);
-        });
-
-        Route::delete('/admin/branch/{branch}/oidc-config', function (\App\Modules\Platform\Models\Branch $branch) {
-            $branchOidcConfig = \App\Modules\Platform\Models\BranchOidcConfig::where('branch_id', $branch->id)->first();
-            if ($branchOidcConfig) {
-                $branchOidcConfig->delete();
-            }
-            return back()->with('success', 'Branch OIDC configuration reset. Using global .env values.');
-        });
-    });
-});
-});
-
-// SLO (Single Logout) support
-Route::get('/oauth/moodle-slogout', function () {
-    $user = Auth::user();
-    if (! $user) {
-        return redirect()->route('home');
-    }
-    $moodleConfig = config('moodle.oidc');
-    $issuer = $moodleConfig['issuer'] ?? env('MOODLE_OIDC_ISSUER', '');
-    $logoutUrl = $issuer . '/slogout?user=' . urlencode($user->id) . '&redirect_uri=' . urlencode(url('/'));
-    return redirect()->away($logoutUrl);
-});

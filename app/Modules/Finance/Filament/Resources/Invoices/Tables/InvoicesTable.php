@@ -132,7 +132,11 @@ class InvoicesTable
 
                 Select::make('method')
                     ->label(__('finance.payment.method'))
-                    ->options(PaymentMethod::class)
+                    ->options([
+                        PaymentMethod::Cash->value => PaymentMethod::Cash->getLabel(),
+                        PaymentMethod::Bank->value => PaymentMethod::Bank->getLabel(),
+                    ])
+                    ->in([PaymentMethod::Cash->value, PaymentMethod::Bank->value])
                     ->default(PaymentMethod::Cash->value)
                     ->required(),
 
@@ -163,7 +167,7 @@ class InvoicesTable
                         ->success()
                         ->title(__('finance.payment.recorded', ['amount' => $payment->amount()->format()]))
                         ->send();
-                } catch (\Throwable $exception) {
+                } catch (\InvalidArgumentException $exception) {
                     Notification::make()
                         ->danger()
                         ->title($exception->getMessage())

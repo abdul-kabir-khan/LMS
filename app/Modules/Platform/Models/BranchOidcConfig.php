@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Modules\Platform\Models;
 
+use App\Modules\Platform\Concerns\BelongsToBranch;
+use Database\Factories\BranchOidcConfigFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * Branch OIDC Configuration (ROADMAP Phase 5, ADR-007 §3.5)
@@ -29,7 +31,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class BranchOidcConfig extends Model
 {
     /** @use HasFactory<BranchOidcConfigFactory> */
-    use HasFactory;
+    use BelongsToBranch, HasFactory;
 
     protected $table = 'plt_branch_oidc_configs';
 
@@ -45,17 +47,15 @@ class BranchOidcConfig extends Model
     ];
 
     /** @var list<string> */
+    protected $hidden = ['client_secret'];
+
+    /** @var array<string, string> */
     protected $casts = [
         'token_expiry' => 'integer',
     ];
 
-    /**
-     * The branch this OIDC config belongs to.
-     */
-    public function branch(): BelongsTo
+    public static function newFactory(): BranchOidcConfigFactory
     {
-        return $this->belongsTo(Branch::class);
+        return BranchOidcConfigFactory::new();
     }
 }
-
-/** @factory-class App\Modules\Platform\Database\Factories\BranchOidcConfigFactory */

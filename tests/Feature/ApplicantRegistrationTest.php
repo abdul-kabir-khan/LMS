@@ -200,6 +200,18 @@ final class ApplicantRegistrationTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_a_staff_account_cannot_use_applicant_login_even_with_both_roles(): void
+    {
+        $user = $this->applicantUser();
+        $user->assignRole('branch_admin');
+
+        $this->post(route('applicant.login.store'), [
+            'email' => $user->email,
+            'password' => 'correct-horse-battery',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
     public function test_a_wrong_password_is_refused(): void
     {
         $user = $this->applicantUser();

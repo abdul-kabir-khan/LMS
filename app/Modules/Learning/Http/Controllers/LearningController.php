@@ -83,8 +83,8 @@ final class LearningController extends Controller
         ]);
 
         $service->claimCourseMapping(
-            $contextBranchId ?? $validated['branch_id'],
-            $validated['ims_fee_structure_id'],
+            $contextBranchId ?? (int) $validated['branch_id'],
+            (int) $validated['ims_fee_structure_id'],
             $validated['moodle_course_id'],
         );
 
@@ -109,6 +109,7 @@ final class LearningController extends Controller
     {
         $validated = $request->validate([
             'sync_status' => ['required', 'in:pending,succeeded,failed'],
+            'reason' => ['nullable', 'string', 'max:255'],
         ]);
 
         $syncStatus = (string) $validated['sync_status'];
@@ -116,9 +117,10 @@ final class LearningController extends Controller
         if ($syncStatus === 'succeeded') {
             $mapping->markSynced();
         } elseif ($syncStatus === 'failed') {
-            $mapping->markFailed((string) $request->input('reason'));
+            $mapping->markFailed((string) ($validated['reason'] ?? ''));
         } else {
             $mapping->sync_status = $syncStatus;
+            $mapping->reason = null;
         }
 
         $mapping->save();

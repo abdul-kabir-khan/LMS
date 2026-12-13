@@ -46,7 +46,7 @@ final class EnrollmentService
                     ->firstOrFail(),
             );
 
-            $this->assertEnrollable($student, $locked);
+            $this->assertEnrollable($student, $locked, $application);
 
             $enrolledAt ??= now();
             $fee = FeeStructure::inForceFor((int) $locked->course_id, $enrolledAt);
@@ -74,7 +74,7 @@ final class EnrollmentService
         });
     }
 
-    private function assertEnrollable(Student $student, Batch $batch): void
+    private function assertEnrollable(Student $student, Batch $batch, ?Application $application): void
     {
         if ($student->branch_id !== $batch->branch_id) {
             throw ValidationException::withMessages([
@@ -82,7 +82,7 @@ final class EnrollmentService
             ]);
         }
 
-        if (! in_array($batch->status, [BatchStatus::Planned, BatchStatus::Active], true)) {
+        if (! $batch->branch?->is_active || ! in_array($batch->status, [BatchStatus::Planned, BatchStatus::Active], true)) {
             throw ValidationException::withMessages([
                 'batch_id' => __('academics.enrollment.batch_closed'),
             ]);
@@ -108,7 +108,7 @@ final class EnrollmentService
             ]);
         }
 
-        if (! $batch->hasSeats()) {
+        if (! $batch->hasSeats($application?->id)) {
             throw ValidationException::withMessages([
                 'batch_id' => __('academics.enrollment.batch_full'),
             ]);

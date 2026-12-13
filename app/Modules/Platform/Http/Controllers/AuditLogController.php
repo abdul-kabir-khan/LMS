@@ -14,7 +14,14 @@ final class AuditLogController extends Controller
 {
     public function index(Request $request): View
     {
-        $query = AuditLog::query();
+        $request->validate([
+            'actor_id' => 'nullable|integer|min:1',
+            'entity_type' => 'nullable|string|max:255',
+            'action' => 'nullable|string|max:255',
+            'date_from' => 'nullable|date_format:Y-m-d',
+            'date_to' => 'nullable|date_format:Y-m-d',
+        ]);
+        $query = AuditLog::query()->with('actor:id,name');
 
         // SECURITY.md §3.2: institute-level roles read the whole trail, everyone
         // else only the rows their own branch produced. Rows with no branch come
@@ -29,6 +36,10 @@ final class AuditLogController extends Controller
 
         if ($request->filled('actor_id')) {
             $query->where('actor_id', $request->actor_id);
+        }
+
+        if ($request->filled('action')) {
+            $query->where('action', $request->input('action'));
         }
 
         if ($request->filled('entity_type')) {

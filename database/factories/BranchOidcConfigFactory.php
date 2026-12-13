@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
-use App\Modules\Platform\Models\BranchOidcConfig;
+namespace Database\Factories;
+
 use App\Modules\Platform\Models\Branch;
-use Illuminate\Database\Eloquent\Factory;
+use App\Modules\Platform\Models\BranchOidcConfig;
+use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
- * Factory for BranchOidcConfig model.
+ * @extends Factory<BranchOidcConfig>
  */
 class BranchOidcConfigFactory extends Factory
 {

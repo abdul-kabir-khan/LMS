@@ -7,9 +7,9 @@ namespace App\Modules\Finance\Models;
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Models\FeeStructure;
 use App\Modules\Finance\Support\InstallmentSchedule;
-use App\Modules\Platform\Concerns\BelongsToBranch;
 use App\Support\Money;
 use Database\Factories\Modules\Finance\Models\FeeAssignmentFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,7 +26,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class FeeAssignment extends Model
 {
     /** @use HasFactory<FeeAssignmentFactory> */
-    use BelongsToBranch, HasFactory;
+    use HasFactory;
+
+    protected static function booted(): void
+    {
+        // fee_assignments inherits branch ownership from its enrollment.
+        static::addGlobalScope('enrollment_branch', fn (Builder $query) => $query->whereHas('enrollment'));
+    }
 
     protected $table = 'fee_assignments';
 

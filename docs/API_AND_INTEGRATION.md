@@ -1,5 +1,14 @@
 # API and Integration Strategy
 
+## Local web routes in the December recovery build
+
+- `GET /apply/receipts/{receipt}` downloads a receipt or credit note linked to the signed-in student's payment. The status page generates ten-minute signed URLs. An unsigned link returns 403 for a verified user. A different account with a valid link receives 404.
+
+- `GET /about`, `GET /faq` and `GET /contact` are public. A validated `POST /contact` queues an admissions enquiry. The local SMTP destination is Mailpit.
+- `GET /apply/status` adds the verified account's own course, enrollment and issued or paid invoice information when conversion has linked a student. It accepts no student selector.
+- `GET /students/import` and `POST /students/import` are staff routes. Upload a CSV file with first_name, last_name and email. The limits are 5 MiB and 1,000 data rows. Validation errors and duplicate skips are reported by row. A different branch ID aborts the import before insertion.
+- No working OIDC callback is exposed. Mapping and outbox management require their own staff permissions.
+
 Status: approved. Implements ADR-007 (Moodle via WS only), ADR-008 (outbox), ADR-012 (OIDC), ADR-013 (gateway adapters).
 
 ## 1. Surfaces

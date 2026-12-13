@@ -10,6 +10,7 @@ use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Enrollment;
+use App\Modules\Academics\Services\EnrollmentService;
 use App\Modules\Admissions\Actions\IssueAdmissionOfferAction;
 use App\Modules\Admissions\Actions\RecordAdmissionDecisionAction;
 use App\Modules\Admissions\Enums\ApplicationStatus;
@@ -314,6 +315,23 @@ class AdmissionOfferTest extends TestCase
             ->assertOk()
             ->assertSee('Nov 21, 2026')
             ->assertDontSee('Nov 20, 2026');
+    }
+
+    public function test_a_walk_in_cannot_take_the_last_held_seat_but_the_recipient_can(): void
+    {
+        $offer = $this->approve(capacity: 1);
+        $student = Student::factory()->create(['branch_id' => $this->branch->id]);
+        $this->assertSame(0, $offer->batch->remainingSeats());
+        try {
+            app(EnrollmentService::class)->enroll($student, $offer->batch);
+            $this->fail('A walk-in took a held seat.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('batch_id', $exception->errors());
+        }
+        $this->actingAs($this->applicantUser)->post(route('applicant.offer.accept', $offer))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(1, $offer->batch->activeEnrollments()->count());
+        $this->assertFalse($offer->fresh()->seat_held);
     }
 
     public function test_the_applicant_can_accept_their_offer(): void

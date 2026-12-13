@@ -82,6 +82,18 @@ final class AuditLogViewerTest extends TestCase
             ->assertSee('institute.only_action');
     }
 
+    public function test_action_filter_is_exact_and_stays_in_branch(): void
+    {
+        $this->entry($this->alpha->id, 'invoice.issued');
+        $this->entry($this->alpha->id, 'invoice.paid');
+        $this->entry($this->beta->id, 'invoice.issued');
+        $this->actingAs($this->userWithRole('branch_admin', $this->alpha->id))
+            ->get(route('audit-logs.index', ['action' => 'invoice.issued']))
+            ->assertOk()
+            ->assertDontSee('invoice.paid')
+            ->assertViewHas('auditLogs', fn ($logs) => $logs->total() === 1 && $logs->first()->branch_id === $this->alpha->id);
+    }
+
     public function test_the_search_filters_narrow_the_trail(): void
     {
         $this->entry($this->alpha->id, 'wanted.action');

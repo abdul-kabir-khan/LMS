@@ -10,6 +10,7 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationItem;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
@@ -99,6 +100,20 @@ class AdminPanelProvider extends PanelProvider
             )
             ->pages([
                 Dashboard::class,
+            ])
+            ->navigationItems([
+                NavigationItem::make(fn (): string => __('learning.mapping.index_title'))
+                    ->group('Learning')->icon('heroicon-o-academic-cap')
+                    ->visible(fn (): bool => auth()->user()?->can('learning.mapping.manage') === true)
+                    ->url(fn (): string => route('learning.mappings.index')),
+                NavigationItem::make(fn (): string => __('ui.nav.integration_issues'))
+                    ->group('Learning')->icon('heroicon-o-arrow-path')
+                    ->visible(fn (): bool => auth()->user()?->can('learning.sync.retry') === true)
+                    ->url(fn (): string => route('integration-issues.index')),
+                NavigationItem::make(fn (): string => __('ui.nav.audit'))
+                    ->group('System')->icon('heroicon-o-clipboard-document-list')
+                    ->visible(fn (): bool => auth()->user()?->can('platform.audit.view') === true)
+                    ->url(fn (): string => route('audit-logs.index')),
             ])
             ->discoverWidgets(
                 in: app_path('Modules/Platform/Filament/Widgets'),

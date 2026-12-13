@@ -1,5 +1,7 @@
 # Development Roadmap
 
+**13 December 2026 review** · This is the historical phase checklist. See the [completion plan](COMPLETION_PLAN.md) for evidence, remaining work and revised effort, and the [requirements tracker](REQUIREMENTS_TRACKER.md) for sign-off. Checkboxes alone do not establish readiness of the current build.
+
 Estimates assume one experienced full-stack developer with AI assistance, part-time design support, and an available institute stakeholder for decisions. Durations are working weeks, not calendar promises.
 
 Phases are sequential. **Do not start a phase before the previous phase's exit criteria are met.**
@@ -84,6 +86,10 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Price lock: an enrollment records the fee-structure version and payable amount, so a later price change never rewrites an agreed fee (follow-up 1) — 2026-11-21
 
 **Exit criteria:** a visitor applies, an officer approves, an offer is issued and accepted, and a student with an enrollment is created — end to end, with tests covering duplicate submission, expired offer, offer-interception and conversion rerun. **Met** (2026-11-21): the review queue, decision modal, offer expiry job, accept/decline endpoints, conversion (including its rerun and locked price) and the batch-row locks behind capacity all carry tests; the lock tests run against Postgres in CI.
+
+---
+
+## Phase 4 — Fees, Payments and Reporting
 
 - [ ] Fee assignment, discounts and scholarships with approval
 - [ ] Invoice generation (idempotent) and installment scheduling

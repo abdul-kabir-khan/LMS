@@ -1,0 +1,25 @@
+# Optional Windows local launch profile. Rebuild after PHP or Blade edits.
+x-windows-app: &windows-app
+  image: ${COMPOSE_PROJECT_NAME:-ims}/windows:local
+  build:
+    context: .
+    dockerfile: docker/Windows.Dockerfile
+    target: runtime
+  volumes: !override
+    - dependencies:/var/www/html/vendor:ro
+    - windows_storage:/var/www/html/storage
+    - ./public/build:/var/www/html/public/build:ro
+  environment:
+    INSTITUTE_DOCUMENTS_DISK: s3
+    SESSION_COOKIE: lms2_session
+
+services:
+  app: *windows-app
+  queue: *windows-app
+  scheduler: *windows-app
+
+volumes:
+  windows_storage:
+  dependencies:
+    name: ${COMPOSE_PROJECT_NAME:-ims}_vendor
+    external: true

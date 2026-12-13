@@ -19,6 +19,21 @@
             <div class="mt-3 whitespace-pre-line text-base leading-relaxed text-slate-700">
                 {{ $course->syllabus ?: __('ui.catalog.no_syllabus') }}
             </div>
+            <h2 class="mt-8 text-lg font-semibold">{{ __('public.batches') }}</h2>
+            @forelse($batches as $batch)
+                <div class="mt-3 rounded-xl border border-slate-200 bg-white p-4">
+                    <p class="font-semibold">{{ $batch->code }} · {{ $batch->mode->getLabel() }}</p>
+                    <p>{{ $batch->start_date->format('d M Y') }} @if($batch->end_date) – {{ $batch->end_date->format('d M Y') }} @endif</p>
+                    @if($batch->instructor)
+                        <p>{{ __('public.instructor', ['name' => $batch->instructor->name]) }}</p>
+                    @endif
+                    @if($batch->remainingSeats() !== null)
+                        <p class="text-emerald-800">{{ __('public.seats', ['count' => $batch->remainingSeats()]) }}</p>
+                    @endif
+                </div>
+            @empty
+                <a class="mt-3 inline-block text-emerald-800 underline" href="{{ route('contact.create') }}">{{ __('public.ask_dates') }}</a>
+            @endforelse
         </section>
 
         <aside class="h-fit rounded-xl border border-slate-200 bg-white p-6">

@@ -11,6 +11,22 @@
         </p>
     </header>
 
+    <form action="{{ route('catalog.index') }}" method="get" class="mt-8 flex flex-wrap items-end gap-4">
+        @foreach($options as $key => $choices)
+            <label class="grid min-w-36 flex-1 gap-2 text-sm font-medium">
+                {{ __('public.filters.'.$key) }}
+                <select name="{{ $key }}" class="w-full rounded-lg border border-slate-300 bg-white p-3">
+                    <option value="">{{ __('public.all') }}</option>
+                    @foreach($choices as $value => $label)
+                        <option value="{{ $value }}" @selected((string)request($key) === (string)$value)>{{ ucfirst((string)$label) }}</option>
+                    @endforeach
+                </select>
+            </label>
+        @endforeach
+        <button type="submit" class="rounded-lg bg-emerald-700 px-4 py-3 text-sm font-medium text-white">{{ __('public.filter') }}</button>
+        <a class="py-3 text-sm text-emerald-800 underline" href="{{ route('catalog.index') }}">{{ __('public.reset') }}</a>
+    </form>
+
     @if ($courses->isEmpty())
         <p class="mt-10 rounded-xl border border-slate-200 bg-white p-6 text-slate-600">
             {{ __('ui.catalog.empty') }}

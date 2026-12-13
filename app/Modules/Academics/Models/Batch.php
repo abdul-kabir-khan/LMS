@@ -7,6 +7,7 @@ namespace App\Modules\Academics\Models;
 use App\Modules\Academics\Enums\BatchStatus;
 use App\Modules\Academics\Enums\CourseMode;
 use App\Modules\Academics\Enums\EnrollmentStatus;
+use App\Modules\Admissions\Models\Offer;
 use App\Modules\Platform\Concerns\BelongsToBranch;
 use App\Modules\Platform\Models\User;
 use Database\Factories\BatchFactory;
@@ -129,18 +130,30 @@ class Batch extends Model
      * Seats left, never below zero. A capacity of zero means "no limit", which
      * is how a batch is created before its room is known.
      */
-    public function remainingSeats(): ?int
+    public function remainingSeats(?int $convertingApplication = null): ?int
     {
         if ($this->capacity === 0) {
             return null;
         }
 
-        return max(0, $this->capacity - $this->activeEnrollments()->count());
+        $active = $this->active_enrollments_count ?? $this->activeEnrollments()->count();
+        $held = $convertingApplication === null
+            ? ($this->held_offers_count ?? $this->heldOffers()->count())
+            : $this->heldOffers()->where('application_id', '!=', $convertingApplication)->count();
+
+        return max(0, $this->capacity - $active - $held);
     }
 
-    public function hasSeats(): bool
+    /** @return HasMany<Offer, $this> */
+    public function heldOffers(): HasMany
     {
-        $remaining = $this->remainingSeats();
+        return $this->hasMany(Offer::class)->where('seat_held', true)
+            ->where(fn ($query) => $query->whereNotNull('accepted_at')->orWhere('expires_at', '>', now()));
+    }
+
+    public function hasSeats(?int $convertingApplication = null): bool
+    {
+        $remaining = $this->remainingSeats($convertingApplication);
 
         return $remaining === null || $remaining > 0;
     }
