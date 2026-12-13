@@ -250,15 +250,25 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
      *
      * Payload: `enrollment_id`, `moodle_course_id`.
      *
+     * A student with no Moodle user id was never enrolled, so there is nothing
+     * to remove: the row is done, not failed. Failing it would fill Integration
+     * Issues with a withdrawal that had no work behind it — the same reasoning
+     * as a suspension for an account that does not exist.
+     *
      * @param  array<string, mixed>  $payload
      */
     private function handleEnrollmentRevocation(array $payload, MoodleWebService $moodle): void
     {
         $enrollment = $this->enrollmentFrom($payload);
+        $userId = $this->moodleUserIdOrNull($enrollment);
+
+        if ($userId === null) {
+            return;
+        }
 
         $moodle->call('enrol_manual_unenrol_users', [
             'enrolments' => [[
-                'userid' => $this->moodleUserIdFor($enrollment),
+                'userid' => $userId,
                 'courseid' => $this->moodleCourseIdFrom($payload),
             ]],
         ]);
@@ -318,17 +328,25 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
      */
     private function moodleUserIdFor(Enrollment $enrollment): int
     {
-        $mapping = LrnUserMapping::byImsStudentId((int) $enrollment->student_id);
+        $userId = $this->moodleUserIdOrNull($enrollment);
 
-        $userId = $mapping === null ? $enrollment->lms_user_id : $mapping->moodle_user_id;
-
-        if ($userId === null || $userId <= 0) {
+        if ($userId === null) {
             throw new RuntimeException(
                 "Enrollment [{$enrollment->id}] has no Moodle user id; the student is not provisioned in Moodle yet.",
             );
         }
 
         return $userId;
+    }
+
+    /** The same id, or null when the student has no Moodle account yet. */
+    private function moodleUserIdOrNull(Enrollment $enrollment): ?int
+    {
+        $mapping = LrnUserMapping::byImsStudentId((int) $enrollment->student_id);
+
+        $userId = $mapping === null ? $enrollment->lms_user_id : $mapping->moodle_user_id;
+
+        return $userId === null || $userId <= 0 ? null : $userId;
     }
 
     /**

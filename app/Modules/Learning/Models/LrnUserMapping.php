@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\Learning\Models;
 
-use App\Modules\Students\Models\Student;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /** Maps a Moodle user (by idnumber) to an IMS Student.
- * The `idnumber` on the Moodle user record is set to `ims-{user_uuid}`.
+ * The `idnumber` on the Moodle user record is set to `ims-{student_no}`.
  * This table tracks the reverse lookup: Moodle user id → IMS student.
  *
  * @property int $id
@@ -39,12 +37,6 @@ final class LrnUserMapping extends Model
 
     /** Unique index: one IMS student per Moodle user. */
     public const UNIQUE_IDX = 'lrn_user_mappings_moodle_user_id_unique';
-
-    /** @return BelongsTo<Student, $this> */
-    public function student(): BelongsTo
-    {
-        return $this->belongsTo(Student::class);
-    }
 
     /** Find by Moodle user id (the primary lookup). */
     public static function byMoodleUserId(int $moodleUserId): ?self
@@ -99,14 +91,6 @@ final class LrnUserMapping extends Model
     {
         $this->forceFill([
             'sync_status' => 'succeeded',
-            'last_sync_at' => now(),
-        ])->save();
-    }
-
-    public function markFailed(string $reason): void
-    {
-        $this->forceFill([
-            'sync_status' => 'failed',
             'last_sync_at' => now(),
         ])->save();
     }

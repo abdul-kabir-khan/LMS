@@ -91,19 +91,6 @@ final class LearningService
     }
 
     /**
-     * Upsert a Moodle user mapping from outbox-arrived user data.
-     *
-     * The Moodle WS `core_user_create_users` or `core_user_update_users` returns
-     * the user idnumber; we store the IMS student id for reverse lookup. The
-     * upsert itself lives on the model, so provisioning and this path cannot
-     * drift apart.
-     */
-    public function upsertUserMapping(int $moodleUserId, int $imsStudentId, int $branchId): LrnUserMapping
-    {
-        return LrnUserMapping::recordForStudent($imsStudentId, $moodleUserId, $branchId);
-    }
-
-    /**
      * Push an enrollment from IMS to Moodle.
      *
      * Writes the outbox record; the actual WS call is done by a drained worker.

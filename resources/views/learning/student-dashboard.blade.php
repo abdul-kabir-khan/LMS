@@ -12,9 +12,10 @@
                 {{ $enrollment->batch->code }} • {{ $enrollment->batch->start_date ? string_date($enrollment->batch->start_date) : 'TBD' }}
             </p>
             
-            <!-- Deep Link to Moodle Course -->
+            <!-- Deep Link to Moodle Course (SSO route pending) -->
+            @if($enrollment->moodle_course_id)
             <div class="mt-4">
-                <a href="{{ $learningService->deepLinkMoodleCourse((int) $enrollment->student_id, (string) ($enrollment->moodle_course_id ?? '')) }}" 
+                <a href="{{ $learningService->deepLinkMoodleCourse((int) $enrollment->student_id, (string) $enrollment->moodle_course_id) }}" 
                    class="btn btn-primary btn-sm"
                    target="_blank"
                    rel="noopener noreferrer">
@@ -27,13 +28,11 @@
                         Start Learning in Moodle
                     </span>
                 </a>
-                
-                @if($enrollment->moodle_course_id)
-                    <p class="text-xs text-muted-foreground mt-1">
-                        Moodle course: {{ $enrollment->moodle_course_id }}
-                    </p>
-                @endif
+                <p class="text-xs text-muted-foreground mt-1">
+                    Moodle course: {{ $enrollment->moodle_course_id }}
+                </p>
             </div>
+            @endif
         </div>
     @empty
         <p class="text-muted-foreground">No active enrollments found.</p>
@@ -43,12 +42,12 @@
 
 @push('scripts')
 <script>
-    // Initialize any client-side behavior for course cards
-    document.querySelectorAll('a[target="_blank"]').forEach(link => {
-        link.addEventListener('click', function() {
-            // Track the deep link click for analytics
-            console.log('Deep link clicked:', this.href);
-        });
+// Initialize any client-side behavior for course cards
+document.querySelectorAll('a[target="_blank"]').forEach(link => {
+    link.addEventListener('click', function() {
+        // Track the deep link click for analytics
+        console.log('Deep link clicked:', this.href);
     });
+});
 </script>
 @endpush

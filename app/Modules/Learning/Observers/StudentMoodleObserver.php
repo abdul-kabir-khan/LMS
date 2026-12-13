@@ -40,15 +40,24 @@ final class StudentMoodleObserver
         }
 
         $learning = app(LearningService::class);
+        $enrollments = $student->enrollments()->where('status', EnrollmentStatus::Active->value);
 
-        // A record that leaves `withdrawn` or `dismissed` for `active` may sign
-        // in again, so the suspension is cleared. That move is the staff
-        // reinstatement on the student form.
+        // The staff reinstatement on the student form: the account is unblocked
+        // and the seats that were removed come back, in that order, so the push
+        // that follows has a `userid` to send.
         if (
             $student->status === StudentStatus::Active
             && in_array($this->previousStatus($student), [StudentStatus::Withdrawn, StudentStatus::Dismissed], true)
         ) {
             $learning->restoreMoodleUser($student);
+
+            // Block bodies on purpose: `each()` stops at a `false`, and a
+            // sibling enrolment with no mapped course returns one.
+            $enrollments->each(function (Enrollment $enrollment) use ($learning): void {
+                $learning->pushEnrolledStudent($enrollment);
+            });
+
+            return;
         }
 
         if (! in_array($student->status, [StudentStatus::Withdrawn, StudentStatus::Dismissed], true)) {
@@ -60,9 +69,9 @@ final class StudentMoodleObserver
         // both halves make a full block).
         $learning->suspendMoodleUser($student);
 
-        $student->enrollments()
-            ->where('status', EnrollmentStatus::Active->value)
-            ->each(fn (Enrollment $enrollment): bool => $learning->revokeEnrolledStudent($enrollment));
+        $enrollments->each(function (Enrollment $enrollment) use ($learning): void {
+            $learning->revokeEnrolledStudent($enrollment);
+        });
     }
 
     /** The status this save replaced, read raw so the enum cast cannot hide it. */

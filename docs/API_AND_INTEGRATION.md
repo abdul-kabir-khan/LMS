@@ -111,7 +111,7 @@ Auth method in Moodle is set to OIDC only; `auth` field for created users is the
 ### 3.4 Field Quirks to Handle Explicitly
 - Moodle user `customfields` require the parameter name `customfields[0][type]`, `[value]`, `[shortname]` — a flat array will be silently ignored.
 - `enrol_manual_enrol_users` uses `roleid` (numeric, 5 = student by default) and `timestart`/`timeend` as Unix timestamps; `timeend = 0` means no end.
-- Suspension is a user-level flag (`suspended = 1`) and also a per-enrolment status; the IMS must set **both** for a full block, and clear both to restore.
+- Suspension is a user-level flag (`suspended = 1`) and also a per-enrolment status; the IMS must set **both** for a full block, and clear both to restore. A reinstatement clears the flag and pushes the still-active enrolments again, because the withdrawal removed them from Moodle.
 - Completion requires completion tracking enabled at course level; a course created without it reports "unknown". The integration must detect and surface this rather than showing 0%.
 - Error responses arrive as HTTP 200 with a JSON `exception`/`errorcode` body — the client must inspect the payload, not the status code.
 

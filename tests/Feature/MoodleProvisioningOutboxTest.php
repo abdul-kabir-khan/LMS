@@ -342,6 +342,49 @@ final class MoodleProvisioningOutboxTest extends TestCase
         $this->assertSame(0, Outbox::query()->whereIn('state', ['pending', 'retrying'])->count());
     }
 
+    public function test_a_reinstated_student_gets_their_course_access_back(): void
+    {
+        $this->fakeMoodle(createdUserId: 77);
+
+        [$student, $batch] = $this->mappedBatch();
+        app(EnrollmentService::class)->enroll($student, $batch);
+
+        (new ProcessOutboxJob)->handle();
+
+        $student->update(['status' => StudentStatus::Withdrawn]);
+        $student->update(['status' => StudentStatus::Active]);
+
+        (new ProcessOutboxJob)->handle();
+
+        $enrolments = Http::recorded()
+            ->filter(fn (array $pair): bool => ($pair[0]['wsfunction'] ?? '') === 'enrol_manual_enrol_users')
+            ->count();
+
+        $this->assertSame(2, $enrolments, 'the seat the withdrawal removed is given back');
+        $this->assertSame(0, Outbox::query()->whereIn('state', ['pending', 'retrying'])->count());
+    }
+
+    public function test_a_withdrawal_for_a_student_without_an_account_revokes_nothing(): void
+    {
+        $this->fakeMoodle();
+
+        // No email, so provisioning fails and the student never gets an account.
+        [$student, $batch] = $this->mappedBatch(withEmail: false);
+
+        app(EnrollmentService::class)->enroll($student, $batch);
+        (new ProcessOutboxJob)->handle();
+
+        $student->update(['status' => StudentStatus::Withdrawn]);
+        (new ProcessOutboxJob)->handle();
+
+        $revocation = Outbox::query()->where('entity_type', 'enrollment_revocation')->sole();
+
+        $this->assertSame('succeeded', $revocation->state, 'there was nothing in Moodle to remove');
+        $this->assertFalse(
+            Http::recorded()->contains(fn (array $pair): bool => ($pair[0]['wsfunction'] ?? '') === 'enrol_manual_unenrol_users'),
+        );
+    }
+
     public function test_a_suspension_for_a_student_without_an_account_calls_nothing(): void
     {
         $this->fakeMoodle();
@@ -362,7 +405,7 @@ final class MoodleProvisioningOutboxTest extends TestCase
      *
      * @return array{0: Student, 1: Batch}
      */
-    private function mappedBatch(): array
+    private function mappedBatch(bool $withEmail = true): array
     {
         $branch = Branch::factory()->create();
         $course = Course::factory()->create(['branch_id' => $branch->id]);
@@ -386,7 +429,7 @@ final class MoodleProvisioningOutboxTest extends TestCase
         return [
             Student::factory()->create([
                 'branch_id' => $branch->id,
-                'email' => fake()->unique()->safeEmail(),
+                'email' => $withEmail ? fake()->unique()->safeEmail() : null,
             ]),
             $batch,
         ];
