@@ -1,5 +1,7 @@
 # Security Requirements
 
+The teaching panel shares staff login controls, including email verification and the staff MFA configuration. Only active accounts with attendance marking rights may enter. Instructors are restricted to their assigned batches on both reads and writes. Coordinators and branch administrators can cover their branch. Super administrators have institute scope. The applicant form also excludes dual-role instructors. Writes validate the roster against the session and record changed statuses in the audit log.
+
 The student receipt route requires a verified session, an active account, a valid short-lived signature and a matching student owner in the account's branch. The controller checks ownership through the recorded payment and enrollment. Forwarding the student link to a second signed-in applicant is covered by ApplicationConversionTest.
 
 **Local implementation notes** · The applicant password form accepts active applicant accounts only and excludes staff roles. Staff sign in through the panel. The prepared local demo has staff MFA disabled. Enable and verify MFA before use with real records. Applicant financial details require a verified account linked by user ID and branch. Imports take branch ownership from the active staff account and reject conflicting CSV branch IDs. The demo publishes service ports to loopback only and delivers mail to Mailpit. Keep demo credentials and the local environment file private.

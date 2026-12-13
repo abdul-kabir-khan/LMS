@@ -7,7 +7,8 @@
 | FR-WEB-01/02/03/05 | PublicCatalogTest and AdmissionsEnquiryTest cover the new site pages, filters and enquiry handling. Confirm the institute's real course copy, staff details and mailbox before launch. |
 | FR-ADM-10 | StudentImportTest covers importing existing students. Preview and intake of walk-in applications remain separate work. |
 | FR-FIN-04/05/08 | ApplicationConversionTest exercises the staff invoice and payment controls, student balances, a second approver and PDF receipts. RefundTest checks reopening installments and ledger variances. Staff select the payment plan before issuing an invoice. Automatic issuance and real payout evidence remain open. |
-| FR-POR-01/02 | The verified applicant account now lists linked batches, posted payments, refund credits, outstanding fees and downloadable receipts. Test the phone layout with students. Scheduled sessions, attendance, grades and Moodle access are still open. |
+| FR-POR-01/02/03 | The verified account lists batches, payments, credits, fees, receipts, next class and attendance history. Grades, Moodle access and student usability testing remain open. |
+| FR-ACA-02/03/05/07 and FR-POR-05/06 | BatchTest covers schedule conflicts. AttendanceRegisterTest covers access, corrections, stale forms, future sessions and 60 students. AttendancePercentageTest covers the threshold. Confirm the late and excused policy with the institute, time the workflow with an instructor and finish notifications and marks entry. |
 
 **Baseline · main at db63eb3 · 13 December 2026**
 

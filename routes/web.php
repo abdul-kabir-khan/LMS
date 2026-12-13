@@ -57,7 +57,7 @@ Route::middleware('auth')->group(function (): void {
 
     // SECURITY.md §1: the application form is only reachable once email is verified.
     Route::get('/apply/status', ApplicantStatusController::class)
-        ->middleware('verified')
+        ->middleware(['verified', SetBranchContext::class])
         ->name('applicant.status');
 
     Route::get('/apply/receipts/{receipt}', ReceiptDownloadController::class)

@@ -66,7 +66,7 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 Small gaps found while using the Phase 2 screens. None block Phase 3, all get more expensive once real data exists.
 
 - [x] Cross-branch HTTP authorization tests: a branch admin requesting another branch's record receives 404, not merely an invisible link (follow-up 2) — done 2026-11-13, and they found that the staff panel never set the branch context, so its tables were unscoped. Write-side coverage follows the same day: foreign course ids on create, injected branch ids, settings scope and document links
-- [ ] Room and batch-overlap conflict detection when generating or editing sessions — instructor clashes are rejected, room clashes are not (follow-up 3)
+- [x] Manual and weekly scheduling check for overlapping rooms, batches and instructors within the branch. Adjacent classes and reuse of a room name at a different campus are allowed.
 - [x] Branch-scoped settings UI: saving writes the actor's branch values, and only a super administrator writes the institute default (follow-up 13, 2026-11-13)
 - [x] Explicit audited "move to branch" action for super admins, refused while dependent records exist (2026-11-13)
 
@@ -124,7 +124,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 
 ## Phase 6 — Attendance, Exams, Results, Certificates (3 weeks)
 
-- [ ] Attendance capture for a session (manual, mobile-first)
+- [x] Manual register for assigned sessions with four statuses, audited corrections and a mobile layout
 - [ ] QR check-in with expiring session token
 - [ ] Attendance percentage computation and threshold alerts
 - [ ] Exam setup and marks entry with submission lock

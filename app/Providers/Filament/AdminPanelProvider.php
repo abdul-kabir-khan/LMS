@@ -4,59 +4,19 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
-use App\Modules\Platform\Http\Middleware\SetBranchContext;
-use Filament\Auth\MultiFactor\App\AppAuthentication;
-use Filament\Http\Middleware\Authenticate;
-use Filament\Http\Middleware\AuthenticateSession;
-use Filament\Http\Middleware\DisableBladeIconComponents;
-use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Navigation\NavigationItem;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
-use Filament\PanelProvider;
-use Filament\Support\Colors\Color;
 use Filament\Widgets\AccountWidget;
-use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
-use Illuminate\Cookie\Middleware\EncryptCookies;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
-use Illuminate\Routing\Middleware\SubstituteBindings;
-use Illuminate\Session\Middleware\StartSession;
-use Illuminate\View\Middleware\ShareErrorsFromSession;
 
-class AdminPanelProvider extends PanelProvider
+class AdminPanelProvider extends StaffPanelProvider
 {
     public function panel(Panel $panel): Panel
     {
-        return $panel
+        return $this->staffPanel($panel)
             ->default()
             ->id('admin')
             ->path('admin')
-            ->login()
-            ->passwordReset()
-            ->emailVerification()
-            ->profile()
-            ->brandName('Institute Management')
-            ->colors([
-                'primary' => Color::Emerald,
-            ])
-            /*
-             * TOTP is mandatory for staff (SECURITY.md §1, ADR-012). Filament
-             * forces the setup screen on first login and challenges every
-             * subsequent session. Recovery codes are single-use and hashed.
-             *
-             * The provider stays configured when enforcement is off, so an
-             * account that already enrolled keeps being challenged; only the
-             * forced setup is skipped (local development, `institute.require_mfa`).
-             */
-            ->multiFactorAuthentication(
-                providers: [
-                    AppAuthentication::make()
-                        ->recoverable()
-                        ->recoveryCodeCount(8)
-                        ->codeWindow(8),
-                ],
-                isRequired: (bool) config('institute.require_mfa'),
-            )
             ->navigationGroups([
                 'Institute',
                 'People',
@@ -102,6 +62,10 @@ class AdminPanelProvider extends PanelProvider
                 Dashboard::class,
             ])
             ->navigationItems([
+                NavigationItem::make(fn (): string => __('attendance.title'))
+                    ->group('Academics')->icon('heroicon-o-calendar-days')
+                    ->visible(fn (): bool => auth()->user()?->can('academics.attendance.mark') === true)
+                    ->url(fn (): string => route('filament.teaching.home')),
                 NavigationItem::make(fn (): string => __('learning.mapping.index_title'))
                     ->group('Learning')->icon('heroicon-o-academic-cap')
                     ->visible(fn (): bool => auth()->user()?->can('learning.mapping.manage') === true)
@@ -121,28 +85,6 @@ class AdminPanelProvider extends PanelProvider
             )
             ->widgets([
                 AccountWidget::class,
-            ])
-            ->middleware([
-                EncryptCookies::class,
-                AddQueuedCookiesToResponse::class,
-                StartSession::class,
-                AuthenticateSession::class,
-                ShareErrorsFromSession::class,
-                PreventRequestForgery::class,
-                SubstituteBindings::class,
-                DisableBladeIconComponents::class,
-                DispatchServingFilamentEvent::class,
-            ])
-            ->authMiddleware([
-                /*
-                 * Order matters: the context is read from the authenticated user,
-                 * so it must run after Authenticate. The panel does not use the
-                 * `web` middleware group, so without this entry every panel
-                 * request ran unscoped and a branch admin's tables listed other
-                 * branches' records (ROADMAP Phase 2.1).
-                 */
-                Authenticate::class,
-                SetBranchContext::class,
             ]);
     }
 }

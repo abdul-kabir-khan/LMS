@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Admissions\Http\Controllers;
 
+use App\Modules\Academics\Services\StudentAttendance;
 use App\Modules\Admissions\Models\Applicant;
 use App\Modules\Admissions\Models\Application;
 use App\Modules\Finance\Enums\InvoiceStatus;
@@ -67,6 +68,7 @@ class ApplicantStatusController
             ->groupBy('enrollment_id');
 
         return view('applicant.status', [
+            'attendance' => $student ? app(StudentAttendance::class)->overview($student) : [],
             'student' => $student,
             'invoices' => $invoices,
             'user' => $user,

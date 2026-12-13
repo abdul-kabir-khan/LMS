@@ -1,0 +1,36 @@
+<?php
+
+declare(strict_types=1);
+
+return [
+    'title' => 'Attendance',
+    'teaching' => 'Instructor sign-in',
+    'sessions' => 'Class register',
+    'today' => 'Today',
+    'choose' => 'Class date',
+    'go' => 'Show classes',
+    'next' => 'Next teaching day · :date',
+    'empty' => 'No classes are assigned to you on this date.',
+    'back' => 'All classes on :date',
+    'sign_out' => 'Sign out',
+    'present' => 'Present',
+    'absent' => 'Absent',
+    'late' => 'Late',
+    'excused' => 'Excused',
+    'all' => 'Mark remaining present',
+    'save' => 'Save attendance',
+    'saved' => 'Attendance saved. The session is marked as held.',
+    'incomplete' => 'Choose one status for every student on this roster.',
+    'reload' => 'The class has not started or the roster changed. Reopen the register before saving.',
+    'future' => 'Preview only. Attendance opens at the scheduled start time.',
+    'none' => 'No eligible students were enrolled for this session.',
+    'correction' => 'This register is saved. Any corrections will be recorded in the audit log.',
+    'progress' => ':marked of :total marked',
+    'upcoming' => 'Next class',
+    'history' => 'Attendance history',
+    'below' => 'Below the :threshold% attendance requirement',
+    'ratio' => ':attended of :counted classes attended',
+    'policy' => 'Late arrivals count as attended. Excused classes are excluded from the percentage.',
+    'no_marks' => 'No held classes have been recorded yet.',
+    'unrated' => 'No counted classes yet',
+];

@@ -100,7 +100,7 @@ Student status machine: `active → on_hold → active`, `active → graduated`,
 | `batches` | id, course_id, branch_id, code, start_date, end_date, capacity, mode, instructor_id, room, status |
 | `timetable_sessions` | id, batch_id, sequence, date, starts_at, ends_at, room, mode, topic, status |
 | `enrollments` | id, student_id, batch_id, enrolled_at, status, lms_enrollment_id, lms_user_id, lms_synced_at |
-| `attendance_records` | id, session_id, enrollment_id, status (present/absent/late/excused), source (manual/qr/import), marked_by, marked_at, note — **unique (session_id, enrollment_id)** |
+| `attendance_records` | id, branch_id, session_id, enrollment_id, status (present/absent/late/excused), source (manual), marked_by, marked_at, revision, timestamps — **unique (session_id, enrollment_id)** |
 | `attendance_tokens` | session_id, token (hashed), expires_at — QR check-in |
 | `exams` | id, batch_id, title, type, exam_date, total_marks, weight_percent, status |
 | `exam_results` | id, exam_id, enrollment_id, marks_obtained, grade, entered_by, submitted_at, published_at |
@@ -108,6 +108,8 @@ Student status machine: `active → on_hold → active`, `active → graduated`,
 | `certificates` | id, enrollment_id, serial (unique), issued_at, issued_by, template_version, pdf_file_id, status (issued/revoked), revoked_reason, supersedes_id |
 
 Attendance percentages are **computed** from `attendance_records` against sessions with status `held`. Never store a percentage that can drift from the records.
+
+The first complete manual save records the roster and marks the session held. Corrections increment the revision of each changed entry. Sessions with attendance cannot be deleted or rescheduled through timetable management. The legacy `attendances` table remains available for review. The local installation had zero legacy rows. For any other deployment, reconcile legacy rows with enrollment IDs before using attendance figures. No automatic conversion of ambiguous entries is performed.
 
 ### 3.5 Finance (`fin_`)
 

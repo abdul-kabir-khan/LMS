@@ -14,6 +14,7 @@
                     @endif
                 </p>
             </div>
+            @include('applicant.attendance', ['overview' => $attendance[$enrollment->id]])
             @forelse ($invoices->get($enrollment->id, []) as $invoice)
                 @php($balance = $invoice->outstanding())
                 @php($next = $invoice->nextDueInstallment())

@@ -11,6 +11,8 @@ A student should never need to know which subsystem serves a feature.
 
 ## Status
 
+**Teaching and attendance** · The [class register](http://localhost:8082/teaching) supports assigned sessions, mobile marking and audited corrections. The student view shows the next class and attendance history. Existing installations must apply the new attendance migration before switching to this build. See [the demonstration guide](docs/START_HERE.md#try-attendance).
+
 **Windows demonstration running locally** · [Open the site](http://localhost:8082) or [sign in as staff](http://localhost:8082/admin). The [short guide](docs/START_HERE.md) covers startup, accounts, local mail and a sample admission. This installation is for evaluation with sample data.
 
 The current work restores application startup, contact and FAQ pages, filtered course listings, branch-based CSV imports, held-seat checks, audit filtering and refund reconciliation. Converted applicants can view courses, balances and their next installment. Moodle SSO and the real payment provider remain offline. See the [completion plan](docs/COMPLETION_PLAN.md) and [requirements tracker](docs/REQUIREMENTS_TRACKER.md) for the original review at `db63eb3` and remaining work.

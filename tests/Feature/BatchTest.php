@@ -127,6 +127,38 @@ final class BatchTest extends TestCase
         }
     }
 
+    public function test_manual_sessions_reject_batch_and_room_clashes_but_allow_adjacency_and_separate_campuses(): void
+    {
+        $first = Batch::factory()->create();
+        $sameCampus = Batch::factory()->create(['branch_id' => $first->branch_id]);
+        $anotherCampus = Batch::factory()->create();
+        $scheduler = app(SessionScheduler::class);
+        $data = ['sequence' => 1, 'room' => 'Lab A', 'mode' => 'physical', 'date' => '2026-12-09',
+            'starts_at' => '10:00', 'ends_at' => '11:00', 'status' => 'scheduled'];
+        $slot = $scheduler->save($first, $data);
+        $scheduler->save($first, ['topic' => 'Updated'], $slot);
+        $this->assertSame('Updated', $slot->fresh()->topic);
+        $scheduler->save($anotherCampus, $data);
+        $later = $scheduler->save($sameCampus, ['starts_at' => '11:00', 'ends_at' => '12:00'] + $data);
+
+        foreach ([
+            fn () => $scheduler->save($first, ['sequence' => 2, 'room' => 'Lab B'] + $data),
+            fn () => $scheduler->save($sameCampus, ['starts_at' => '10:59', 'room' => ' lab a '], $later),
+            fn () => $scheduler->generateWeekly($first, CarbonImmutable::parse('2026-12-09'), '23:30', 90),
+        ] as $conflict) {
+            try {
+                $conflict();
+                $this->fail('An overlapping or overnight session was accepted.');
+            } catch (ValidationException $exception) {
+                $this->assertNotEmpty($exception->errors());
+            }
+        }
+        $this->assertSame('11:00:00', $later->fresh()->starts_at);
+        $scheduler->save($first, ['status' => 'cancelled'], $slot);
+        $scheduler->save($sameCampus, ['starts_at' => '10:30'], $later);
+        $this->assertSame('10:30:00', $later->fresh()->starts_at);
+    }
+
     public function test_batches_are_scoped_to_the_active_branch(): void
     {
         $alpha = Branch::factory()->create();

@@ -246,6 +246,10 @@ return [
         'none_created' => 'No sessions were created; the timetable is already complete.',
         'instructor_conflict' => 'The instructor already teaches a session at :time on :date.',
         'room_conflict' => 'The room :room is already booked at :time on :date.',
+        'batch_conflict' => 'This batch already has a class at :time on :date.',
+        'duplicate' => 'Choose a different session number for this batch.',
+        'recorded' => 'This class has attendance records. Correct the marks in the register.',
+        'invalid_range' => 'Choose an end time after the start time on the same day.',
         'overlap' => 'This session overlaps another session of the same instructor.',
     ],
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Academics\Policies;
 
+use App\Modules\Academics\Models\AttendanceRecord;
 use App\Modules\Academics\Models\TimetableSession;
 use App\Modules\Platform\Models\User;
 
@@ -30,12 +31,12 @@ final class TimetableSessionPolicy
 
     public function update(User $user, TimetableSession $session): bool
     {
-        return $user->can('academics.session.manage') && $this->withinBranch($user, $session);
+        return $this->view($user, $session) && ! AttendanceRecord::query()->where('session_id', $session->id)->exists();
     }
 
     public function delete(User $user, TimetableSession $session): bool
     {
-        return $user->can('academics.session.manage') && $this->withinBranch($user, $session);
+        return $this->update($user, $session);
     }
 
     public function deleteAny(User $user): bool

@@ -46,9 +46,18 @@
                         </a>
                     @endcan
 
+                    @guest
+                        <a href="{{ route('filament.teaching.auth.login') }}" class="rounded-md px-3 py-2 text-slate-700 hover:bg-slate-100">{{ __('attendance.teaching') }}</a>
+                    @else
+                        @can('academics.attendance.mark')
+                            <a href="{{ route('filament.teaching.home') }}" class="rounded-md px-3 py-2 text-emerald-800">{{ __('attendance.title') }}</a>
+                        @endcan
+                    @endguest
+                    @if (!auth()->check() || auth()->user()->hasAnyRole(\App\Modules\Platform\Models\User::STAFF_ROLES))
                     <a href="{{ url('/admin') }}" class="rounded-md bg-emerald-700 px-3 py-2 font-medium text-white hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
                         {{ __('ui.nav.portal') }}
                     </a>
+                    @endif
                 </nav>
             </div>
         </header>

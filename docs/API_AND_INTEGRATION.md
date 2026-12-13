@@ -1,5 +1,9 @@
 # API and Integration Strategy
 
+## Teaching web routes
+
+Authenticated staff use `GET /teaching?day=YYYY-MM-DD` and `GET /teaching/sessions/{session}`. The HTML register posts a CSRF token, roster version and one `marks[enrollment_id]` value per student to the same session URL. Allowed statuses are present, absent, late and excused. A successful save redirects to the register. Out-of-scope and cancelled sessions return 404. Stale, incomplete or future submissions return form errors without recording marks. QR check-in is not exposed.
+
 ## Local web routes in the December recovery build
 
 - `GET /apply/receipts/{receipt}` downloads a receipt or credit note linked to the signed-in student's payment. The status page generates ten-minute signed URLs. An unsigned link returns 403 for a verified user. A different account with a valid link receives 404.

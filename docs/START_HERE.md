@@ -24,6 +24,13 @@ For example, the sample DIT-101 course costs Rs 45,000. If you choose three inst
 
 **Other tools** · Use **Students** for search and CSV import. The [contact page](http://localhost:8082/contact) sends enquiries to the local mailbox. Open [system health](http://localhost:8082/health) if pages or mail stop responding. If Docker has stopped, restart it and run the launcher again. Do not reset Docker or delete its volumes to troubleshoot.
 
+## Try attendance
+
+1. Sign in to the staff panel as the existing administrator and open **Academics → Attendance**, or open [the class register](http://localhost:8082/teaching). An instructor uses [Instructor sign-in](http://localhost:8082/teaching/login) with an active, verified instructor account assigned to a batch. The administrator can preview the workflow without creating another account.
+2. Choose the class date or use **Next teaching day**. The initial demonstration timetable starts on 14 December 2026. Opening a future class shows a preview. The form opens at the class start time in the branch's time zone.
+3. Choose **Absent**, **Late** or **Excused** for exceptions, then **Mark remaining present**. Review the counter and press **Save attendance**. A complete register marks the class as held. Reopen it to correct a mistake. If someone else saved first, reload and check their changes before saving again.
+4. A student linked through admission sees the next class and their own attendance history under [My status](http://localhost:8082/apply/status). A late arrival counts as attended. An excused class does not affect the percentage. A warning appears below the branch threshold, which defaults to 75%.
+
 ## Limits of this installation
 
-There is no public internet address for students. Online card payments, Moodle sign-in and live course access have not been enabled. Attendance, exams, certification and the instructor dashboard still need implementation. The student view covers linked admissions and issued fees. Importing a CSV does not create login credentials. Do not use real student documents or accept real payments in this installation.
+There is no public internet address for students. Online card payments, Moodle sign-in and live course access have not been enabled. Exams, certification, attendance notifications and instructor marks entry are still pending. Importing a CSV does not create login credentials. Do not use real student documents or accept real payments in this installation.
