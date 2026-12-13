@@ -1,5 +1,4 @@
 <?php
-
 declare(strict_types=1);
 
 namespace App\Modules\Learning\Services;
@@ -138,6 +137,9 @@ final class LearningService
      * `enrol_manual_unenrol_users` call. The course is an argument for the same
      * reason it is on the push: it is resolved by the caller, not stored on the
      * enrolment.
+     *
+     * A revocation outranks queued pushes: leaving a withdrawn student with
+     * Moodle access until a backfill drains is a security problem, not a lag.
      */
     public function revokeMoodleEnrollment(int $enrollmentId, string $moodleCourseId): bool
     {
@@ -300,6 +302,8 @@ final class LearningService
      *
      * Uses the OIDC single sign-on: the link is the Moodle login URL with a
      * ticket that authenticates the student without a second login.
+     *
+     * Route: /oauth/moodle-login?student={id}&course={course}
      */
     public function deepLinkMoodleCourse(int $studentId, string $moodleCourseId): string
     {

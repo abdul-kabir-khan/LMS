@@ -27,6 +27,11 @@ return [
         'actions' => 'Actions',
         'edit' => 'Edit',
 
+        // Sync status labels (used in mapping index table).
+        'sync_pending' => 'Pending',
+        'sync_succeeded' => 'Succeeded',
+        'sync_failed' => 'Failed',",
+
         // Index.
         'index_title' => 'Moodle course mappings',
         'new' => 'New mapping',
@@ -46,6 +51,10 @@ return [
         'reason' => 'Reason (when failed)',
         'update_status' => 'Update status',
         'status_updated' => 'Sync status updated.',
+
+        // Update status.
+        'sync_status_update' => 'Update sync status',
+        'sync_status_update_confirm' => 'Are you sure you want to update the sync status?',
     ],
 
     // Where a student or an enrolment stands with Moodle.

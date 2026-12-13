@@ -31,6 +31,9 @@
                 <p class="text-xs text-muted-foreground mt-1">
                     Moodle course: {{ $enrollment->moodle_course_id }}
                 </p>
+                <p class="text-xs text-info mt-2">
+                    Uses single sign-on when configured, otherwise redirects to Moodle login
+                </p>
             </div>
             @endif
         </div>

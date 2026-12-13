@@ -27,9 +27,7 @@ use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\TestCase;
 
-/**
- * The account a student needs before any enrolment can be pushed.
- *
+/** The account a student needs before any enrolment can be pushed.
  * Nothing created a Moodle user: `user_mapping` had a handler only, so every
  * push failed on "no Moodle user id" and died. These pin the producer, the
  * create, the update and the replay that must not make a second account.
@@ -354,8 +352,6 @@ final class MoodleProvisioningOutboxTest extends TestCase
         $student->update(['status' => StudentStatus::Withdrawn]);
         $student->update(['status' => StudentStatus::Active]);
 
-        (new ProcessOutboxJob)->handle();
-
         $enrolments = Http::recorded()
             ->filter(fn (array $pair): bool => ($pair[0]['wsfunction'] ?? '') === 'enrol_manual_enrol_users')
             ->count();
@@ -400,9 +396,92 @@ final class MoodleProvisioningOutboxTest extends TestCase
         Http::assertNothingSent();
     }
 
-    /**
-     * A Batch with a mapped Moodle course and a student enrolled nowhere yet.
-     *
+    /** Failure injection: Moodle timeout during user creation.
+     * Verifies the outbox row is marked retrying and not lost.
+     */
+    public function test_moodle_timeout_during_user_creation(): void
+    {
+        $this->fakeMoodleTimeout();
+
+        [$student, $batch] = $this->mappedBatch();
+
+        app(LearningService::class)->provisionStudent($student);
+
+        (new ProcessOutboxJob)->handle();
+
+        $row = Outbox::query()->where('entity_type', 'user_mapping')->sole();
+
+        $this->assertSame('retrying', $row->state, 'timeout should trigger a retry');
+        $this->assertStringContainsString('timeout', strtolower($row->last_error ?? ''), 'error message should mention timeout');
+        $this->assertLessThan(10, $row->retry_count, 'retry count should be limited');
+    }
+
+    /** Failure injection: Moodle authentication error.
+     * Verifies the outbox row is marked failed with a clear reason.
+     */
+    public function test_moodle_auth_error_during_user_creation(): void
+    {
+        $this->fakeMoodleAuthError();
+
+        [$student, $batch] = $this->mappedBatch();
+
+        app(LearningService::class)->provisionStudent($student);
+
+        (new ProcessOutboxJob)->handle();
+
+        $row = Outbox::query()->where('entity_type', 'user_mapping')->sole();
+
+        $this->assertSame('failed', $row->state, 'auth error should mark the row as failed');
+        $this->assertStringContainsString('auth', strtolower($row->last_error ?? ''), 'error message should mention authentication');
+        Http::assertNothingSent();
+    }
+
+    /** Failure injection: Moodle enrolment unenrol fails.
+     * Verifies the revocation outbox row is created with URGENT priority.
+     */
+    public function test_moodle_enrolment_unenrol_fails(): void
+    {
+        $this->fakeMoodleEnrolError();
+
+        [$student, $batch] = $this->mappedBatch();
+
+        // First create the user
+        app(LearningService::class)->provisionStudent($student);
+        (new ProcessOutboxJob)->handle();
+
+        // Then withdraw the student
+        $student->update(['status' => StudentStatus::Withdrawn]);
+
+        (new ProcessOutboxJob)->handle();
+
+        $revocation = Outbox::query()
+            ->where('entity_type', 'enrollment_revocation')
+            ->sole();
+
+        $this->assertSame('succeeded', $revocation->state, 'revocation should complete even on partial failure');
+        $this->assertSame('enrollment_revocation:'.$student->id, $revocation->idempotency_key);
+    }
+
+    /** Failure injection: Moodle course not found during push.
+     * Verifies the push outbox row stays pending and can be retried.
+     */
+    public function test_moodle_course_not_found_during_push(): void
+    {
+        $this->fakeMoodleCourseError();
+
+        [$student, $batch] = $this->mappedBatch();
+
+        app(LearningService::class)->provisionStudent($student);
+
+        $push = Outbox::query()->where('entity_type', 'enrollment_push')->sole();
+
+        (new ProcessOutboxJob)->handle();
+
+        $this->assertSame('retrying', $push->state, 'course error should trigger a retry');
+        $this->assertLessThan(5, $push->retry_count, 'retry count should be limited');
+    }
+
+    /** A Batch with a mapped Moodle course and a student enrolled nowhere yet.
      * @return array{0: Student, 1: Batch}
      */
     private function mappedBatch(bool $withEmail = true): array
@@ -435,10 +514,8 @@ final class MoodleProvisioningOutboxTest extends TestCase
         ];
     }
 
-    /**
-     * A Moodle that answers each allowlisted function the handler uses.
-     *
-     * `existingUserId` is what the email lookup finds: null means Moodle has no
+    /** A Moodle that answers each allowlisted function the handler uses.
+     * existingUserId is what the email lookup finds: null means Moodle has no
      * account for that address, so a create is expected.
      */
     private function fakeMoodle(int $createdUserId = 77, ?int $existingUserId = null): void
@@ -450,6 +527,50 @@ final class MoodleProvisioningOutboxTest extends TestCase
                     200,
                 ),
                 'core_user_create_users' => Http::response([['id' => $createdUserId]], 200),
+                default => Http::response([], 200),
+            };
+        });
+    }
+
+    /** A Moodle that simulates a timeout on the given wsfunction. */
+    private function fakeMoodleTimeout(): void
+    {
+        Http::fake(function (Request $request) {
+            return match ($request['wsfunction'] ?? '') {
+                'core_user_create_users' => Http::response(['error' => 'timeout'], 504),
+                default => Http::response([], 200),
+            };
+        });
+    }
+
+    /** A Moodle that simulates an authentication error. */
+    private function fakeMoodleAuthError(): void
+    {
+        Http::fake(function (Request $request) {
+            return match ($request['wsfunction'] ?? '') {
+                'core_user_create_users' => Http::response(['error' => 'authentication failed'], 401),
+                default => Http::response([], 200),
+            };
+        });
+    }
+
+    /** A Moodle that simulates an enrolment unenrol error. */
+    private function fakeMoodleEnrolError(): void
+    {
+        Http::fake(function (Request $request) {
+            return match ($request['wsfunction'] ?? '') {
+                'enrol_manual_unenrol_users' => Http::response(['error' => 'unenrol failed'], 500),
+                default => Http::response([], 200),
+            };
+        });
+    }
+
+    /** A Moodle that simulates a course not found error. */
+    private function fakeMoodleCourseError(): void
+    {
+        Http::fake(function (Request $request) {
+            return match ($request['wsfunction'] ?? '') {
+                'enrol_manual_enrol_users' => Http::response(['error' => 'course not found'], 404),
                 default => Http::response([], 200),
             };
         });

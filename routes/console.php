@@ -250,11 +250,13 @@ Artisan::command('learning:pull-progress {--branch=}', function (): int {
 })->purpose('Pull course completion, grades and last access from Moodle into daily snapshots.');
 
 Schedule::command('learning:pull-progress')
-    ->dailyAt('02:30')
-    ->withoutOverlapping(60)
-    ->name('pull moodle progress');
-
-// PHASE 8: Retention and purge jobs (follow-up 12)
+# AUTOMATIC USER PROFILE SYNC FROM MOODLE (ROADMAP Phase 5)
+# Syncs user name/email periodically to keep IMS data current
+# Runs daily at 03:00 to avoid interfering with other scheduled tasks
+Schedule::command("learning:sync-user-profiles")
+    ->dailyAt("03:00")
+    ->withoutOverlapping(120)
+    ->name("sync user profiles from moodle")
 // Purge rejected applicant data after 2 years per DATA_MODEL.md §2
 Schedule::job(new PurgeRejectedApplicants)
     ->daily()
