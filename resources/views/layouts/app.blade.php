@@ -4,6 +4,10 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light">
+        <meta name="theme-color" content="#065f46">
+        <link rel="manifest" href="/lms.webmanifest">
+        <link rel="apple-touch-icon" href="/lms-192.png">
+        <script src="/lms-install.js" defer></script>
 
         <title>@yield('title', config('app.name'))</title>
 

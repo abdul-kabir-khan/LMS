@@ -28,6 +28,30 @@
             {{ __('ui.applicant.status_intro', ['name' => $applicant?->first_name ?? $user->name]) }}
         </p>
 
+        @if ($notices->isNotEmpty())
+            <details id="notices" class="mt-6 rounded-xl border border-slate-200 bg-white p-4" @if(request()->has('notices')) open @endif>
+                <summary class="cursor-pointer font-semibold">
+                    {{ __('assessment.notices') }}
+                    @if ($notices->contains(fn($notice) => !$notice->read_at))
+                        <span class="text-sm text-emerald-800">· {{ __('assessment.unread') }}</span>
+                    @endif
+                </summary>
+                @foreach ($notices as $notice)
+                    <div class="mt-3 border-t border-slate-200 pt-3 text-sm">
+                        <time class="text-slate-600">{{ $notice->created_at->copy()->setTimezone($timezone)->format('d M Y H:i') }}</time>
+                        <p>{{ __('assessment.email_'.substr($notice->kind, 9), ['batch' => $notice->batch_code]) }}</p>
+                        @if (!$notice->read_at)
+                            <form method="post" action="{{ route('applicant.notice.read', $notice) }}">
+                                @csrf
+                                <button class="min-h-11 text-emerald-800 underline">{{ __('assessment.read') }}</button>
+                            </form>
+                        @endif
+                    </div>
+                @endforeach
+                {{ $notices->links() }}
+            </details>
+        @endif
+
         <dl class="mt-8 grid gap-4 rounded-xl border border-slate-200 bg-white p-6 sm:grid-cols-2">
             <div>
                 <dt class="text-sm font-medium text-slate-500">{{ __('ui.applicant.email') }}</dt>

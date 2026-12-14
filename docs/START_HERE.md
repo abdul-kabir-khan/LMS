@@ -31,6 +31,20 @@ For example, the sample DIT-101 course costs Rs 45,000. If you choose three inst
 3. Choose **Absent**, **Late** or **Excused** for exceptions, then **Mark remaining present**. Review the counter and press **Save attendance**. A complete register marks the class as held. Reopen it to correct a mistake. If someone else saved first, reload and check their changes before saving again.
 4. A student linked through admission sees the next class and their own attendance history under [My status](http://localhost:8082/apply/status). A late arrival counts as attended. An excused class does not affect the percentage. A warning appears below the branch threshold, which defaults to 75%.
 
+**Class check-in** · During the first 30 minutes of a scheduled class, open **Show class check-in code**. A signed-in student can scan and confirm once. Reload the register to see the proposed present marks. Check these before saving. A scan alone does not count toward the official percentage. The local address on this computer cannot be reached from a separate phone. Use the manual register here until the portal has a network address reachable by students.
+
+## Try exams and certificates
+
+1. Open [Exams and results](http://localhost:8082/teaching/results) as an administrator. Choose a sample batch. Add a final exam worth 100% with a maximum of 50 marks. For two exams, tick **partial plan** on the first and use weights such as 40% and 60%.
+2. Enter a mark for each student or type `absent`. Instructors see their assigned batches. Save a draft to continue later. **Submit and lock** is available for exams dated today or earlier. A branch administrator can reopen a submission with a reason before publication.
+3. Review the batch and grade boundaries. The initial minimums are 80, 70, 60 and 50 percent for A through D. Absence scores zero. A grade below D fails. Enable **Require a separate reviewer to publish results** on the course if the person entering or submitting marks must hand off to another reviewer.
+4. **Publication is final.** Check the roster and marks first. Publish to release result cards and queue notices. Students with verified accounts can read class notifications and download their own result card from [My status](http://localhost:8082/apply/status).
+5. Use **Issue certificate** for a passing student with recorded attendance at or above the branch minimum and cleared fees. An unpriced enrollment needs a fee decision first. Open the verification link to see the name, course, date and validity. To correct a certificate, revoke with a reason, correct the underlying record and reissue. The old serial remains revoked. Student PDF links expire after ten minutes. Refresh the page to obtain new links.
+
+## Install the portal
+
+In a supported browser, open [My status](http://localhost:8082/apply/status) and use the browser's install option. The shortcut opens the student account. Offline mode shows a connection reminder. Reconnect to submit work or view records.
+
 ## Limits of this installation
 
-There is no public internet address for students. Online card payments, Moodle sign-in and live course access have not been enabled. Exams, certification, attendance notifications and instructor marks entry are still pending. Importing a CSV does not create login credentials. Do not use real student documents or accept real payments in this installation.
+There is no public internet address for students. Online card payments, Moodle sign-in and live course access have not been enabled. Academic emails go to the local test mailbox. Importing a CSV does not create login credentials. Do not use real student documents or accept real payments in this installation.

@@ -17,6 +17,13 @@
     @elseif ($records->isNotEmpty())
         <p class="mb-4 text-sm text-slate-700">{{ __('attendance.correction') }}</p>
     @endif
+    @if ($qr)
+        <details class="mb-4 rounded-xl bg-white p-4">
+            <summary class="cursor-pointer font-semibold text-emerald-800">{{ __('attendance.scan') }}</summary>
+            <img class="mx-auto w-full max-w-sm" src="{{ $qr }}" alt="{{ __('attendance.scan') }}">
+            <p>{{ __('attendance.instructions') }}</p>
+        </details>
+    @endif
     <form id="register" method="post" action="{{ route('filament.teaching.save', $session) }}">
         @csrf
         <input type="hidden" name="version" value="{{ $version }}">
@@ -24,15 +31,18 @@
             <button type="button" hidden id="remaining" class="mb-3 min-h-11 rounded-lg border border-emerald-700 bg-white px-3 text-sm font-medium text-emerald-800">{{ __('attendance.all') }}</button>
         @endif
         @forelse ($enrollments as $enrollment)
+            @php($scanned = in_array($enrollment->id, $scans, true))
+            @php($suggestion = $records->get($enrollment->id)?->status?->value ?? ($scanned ? 'present' : null))
             <fieldset class="mb-3 min-w-0 rounded-xl border border-slate-200 bg-white px-2 pb-3 pt-1 sm:px-4" @disabled(!$started)>
                 <legend class="max-w-full break-words px-1 text-sm font-semibold">
                     {{ $enrollment->student->fullName() }} <span class="font-normal text-slate-600">{{ $enrollment->student->student_no }}</span>
+                    @if ($scanned)<span class="text-emerald-800">{{ __('attendance.scanned') }}</span>@endif
                 </legend>
                 <div class="mt-2 grid grid-cols-2 gap-1 min-[430px]:grid-cols-4">
                     @foreach (\App\Modules\Academics\Enums\AttendanceStatus::cases() as $status)
                         <label class="cursor-pointer">
                             <input class="peer sr-only" type="radio" name="marks[{{ $enrollment->id }}]" value="{{ $status->value }}" required
-                                @checked(($errors->has('version') ? null : old('marks.'.$enrollment->id)) === $status->value || (($errors->has('version') || !old('marks.'.$enrollment->id)) && $records->get($enrollment->id)?->status === $status))>
+                                @checked(($errors->has('version') ? $suggestion : old('marks.'.$enrollment->id, $suggestion)) === $status->value)>
                             <span class="flex min-h-11 items-center justify-center rounded-lg border border-slate-200 text-sm font-medium peer-checked:border-emerald-800 peer-checked:bg-emerald-800 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-sky-600">{{ $status->label() }}</span>
                         </label>
                     @endforeach

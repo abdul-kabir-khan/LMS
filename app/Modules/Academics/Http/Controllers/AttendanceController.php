@@ -8,6 +8,7 @@ use App\Modules\Academics\Enums\AttendanceStatus;
 use App\Modules\Academics\Models\TimetableSession;
 use App\Modules\Academics\Services\AttendanceRegister;
 use App\Modules\Platform\Models\User;
+use chillerlan\QRCode\QRCode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -36,7 +37,11 @@ final class AttendanceController
         $actor = $request->user();
         abort_unless($actor instanceof User, 403);
 
-        return view('teaching.roster', $this->register->roster($actor, $session));
+        $data = $this->register->roster($actor, $session);
+        $link = CheckInController::link($data['session']);
+        $qr = $link ? (new QRCode)->render($link) : null;
+
+        return view('teaching.roster', $data + compact('link', 'qr'));
     }
 
     public function store(Request $request, TimetableSession $session): RedirectResponse

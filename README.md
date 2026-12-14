@@ -11,6 +11,8 @@ A student should never need to know which subsystem serves a feature.
 
 ## Status
 
+**Exams and certificates** · [Exams and results](http://localhost:8082/teaching/results) connects marks, reviewed publication, private result cards and verifiable certificates. Students see class notices in their account. Apply the 14 December academic results migration before starting this version. [Try the workflow](docs/START_HERE.md#try-exams-and-certificates).
+
 **Teaching and attendance** · The [class register](http://localhost:8082/teaching) supports assigned sessions, mobile marking and audited corrections. The student view shows the next class and attendance history. Existing installations must apply the new attendance migration before switching to this build. See [the demonstration guide](docs/START_HERE.md#try-attendance).
 
 **Windows demonstration running locally** · [Open the site](http://localhost:8082) or [sign in as staff](http://localhost:8082/admin). The [short guide](docs/START_HERE.md) covers startup, accounts, local mail and a sample admission. This installation is for evaluation with sample data.

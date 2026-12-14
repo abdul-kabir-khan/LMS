@@ -9,6 +9,7 @@ use App\Modules\Academics\Enums\BatchStatus;
 use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Enums\SessionStatus;
 use App\Modules\Academics\Models\AttendanceRecord;
+use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\TimetableSession;
 use App\Modules\Platform\Services\Settings;
 use App\Modules\Students\Models\Student;
@@ -16,6 +17,24 @@ use Illuminate\Database\Eloquent\Builder;
 
 final class StudentAttendance
 {
+    /**
+     * @param  list<int>  $ids
+     * @return array<int,array<string,mixed>>
+     */
+    public function attendance(Batch $batch, array $ids): array
+    {
+        $threshold = app(Settings::class)->attendanceThresholdPercentFor($batch->branch_id);
+        $records = AttendanceRecord::query()->where('branch_id', $batch->branch_id)->whereIn('enrollment_id', $ids)
+            ->whereHas('session', fn ($q) => $q->where('batch_id', $batch->id)->where('status', SessionStatus::Held))
+            ->get()->groupBy('enrollment_id');
+        $summary = [];
+        foreach ($ids as $id) {
+            $summary[$id] = StudentAttendance::calculate($records->get($id, collect())->pluck('status'), $threshold);
+        }
+
+        return $summary;
+    }
+
     /** @return array<int, array<string, mixed>> */
     public function overview(Student $student): array
     {

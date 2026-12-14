@@ -99,6 +99,18 @@ class Enrollment extends Model
         return $this->fee_paisa === null ? null : Money::fromPaisa($this->fee_paisa);
     }
 
+    /** @return HasOne<PublishedResult, $this> */
+    public function result(): HasOne
+    {
+        return $this->hasOne(PublishedResult::class);
+    }
+
+    /** @return HasOne<Certificate, $this> */
+    public function certificate(): HasOne
+    {
+        return $this->hasOne(Certificate::class)->latestOfMany();
+    }
+
     /** @return HasOne<Invoice, $this> */
     public function invoice(): HasOne
     {

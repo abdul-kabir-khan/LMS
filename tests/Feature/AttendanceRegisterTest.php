@@ -9,6 +9,7 @@ use App\Modules\Academics\Models\Batch;
 use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Models\TimetableSession;
+use App\Modules\Academics\Notifications\AcademicNotice;
 use App\Modules\Platform\Models\AuditLog;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
@@ -16,6 +17,7 @@ use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 final class AttendanceRegisterTest extends TestCase
@@ -57,8 +59,32 @@ final class AttendanceRegisterTest extends TestCase
         return Enrollment::factory()->create(['branch_id' => $branch, 'batch_id' => $this->batch->id, 'student_id' => $student->id]);
     }
 
+    public function test_check_in_is_signed_time_limited_enrollment_bound_and_reviewed_by_the_instructor(): void
+    {
+        $this->travelTo(now($this->batch->branch->timezone)->setDate(2026, 12, 10)->setTime(18, 0));
+        $url = route('filament.teaching.roster', $this->slot);
+        $form = $this->actingAs($this->instructor)->get($url)->assertOk()->assertSee('data:image/svg+xml', false);
+        $link = $form->viewData('link');
+        $this->actingAs($this->instructor)->post($link)->assertNotFound();
+        $this->actingAs($this->learner)->get($link)->assertOk()->assertSee(__('attendance.check_in'));
+        $this->assertDatabaseCount('session_check_ins', 0);
+        $this->post($link.'&x=1')->assertForbidden();
+        $this->post($link)->assertOk()->assertSee(__('attendance.checked_in'));
+        $this->post($link)->assertStatus(409);
+        $this->assertDatabaseCount('session_check_ins', 1);
+        $this->assertDatabaseCount('attendance_records', 0);
+        $marks = [$this->enrollment->id => 'late'];
+        $this->actingAs($this->instructor)->post($url, ['version' => $form->viewData('version'), 'marks' => $marks])->assertSessionHasErrors('version');
+        $version = $this->get($url)->assertOk()->assertSee(__('attendance.scanned'))->viewData('version');
+        $this->travel(30)->minutes();
+        $this->actingAs($this->learner)->get($link)->assertForbidden();
+        $this->actingAs($this->instructor)->post($url, compact('version', 'marks'))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('attendance_records', ['status' => 'late']);
+    }
+
     public function test_roster_is_atomic_audited_and_rejects_stale_corrections(): void
     {
+        Notification::fake();
         $second = $this->enroll();
         $url = route('filament.teaching.roster', $this->slot);
         $this->get('/teaching/login')->assertOk();
@@ -79,6 +105,7 @@ final class AttendanceRegisterTest extends TestCase
         $this->post($url, compact('marks', 'version'))->assertRedirect($url);
         $this->assertDatabaseCount('attendance_records', 2);
         $this->assertDatabaseHas('attendance_records', ['enrollment_id' => $second->id, 'status' => 'excused', 'revision' => 2]);
+        Notification::assertSentToTimes($this->learner, AcademicNotice::class, 1);
         $this->assertSame(2, AuditLog::where('action', 'attendance.saved')->count());
         TimetableSession::factory()->create(['batch_id' => $this->batch->id, 'sequence' => 2, 'room' => 'Next Lab']);
         $this->actingAs($this->learner)->get('/apply/status')->assertOk()

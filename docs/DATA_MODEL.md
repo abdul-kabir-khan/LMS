@@ -58,7 +58,7 @@ Table prefixes identify the module: `plt_` platform, `adm_` admissions, `stu_` s
 | `settings` | key, value (jsonb), branch_id nullable, updated_by |
 | `audit_logs` | id, actor_id, actor_ip, action, entity_type, entity_id, before (jsonb), after (jsonb), request_id, created_at — **append-only** |
 | `files` | id, disk, key, original_name, mime, size, checksum, visibility, uploaded_by, attachable_type/id |
-| `sequences` | key (`student_id:2026:B1`), next_value — used inside transactions for student IDs, receipts, certificates |
+| `sequences` | key (`student_id:2026:B1`), next_value — used inside transactions for student IDs and receipts |
 | `outbox_messages` | id, event_type, payload (jsonb), idempotency_key (unique), status, attempts, available_at, last_error |
 | `integrations` | provider, config (encrypted), status — e.g. Moodle base URL + token reference |
 | `webhook_events` | provider, external_id (unique per provider), payload, signature_valid, processed_at — idempotency guard |
@@ -102,10 +102,12 @@ Student status machine: `active → on_hold → active`, `active → graduated`,
 | `enrollments` | id, student_id, batch_id, enrolled_at, status, lms_enrollment_id, lms_user_id, lms_synced_at |
 | `attendance_records` | id, branch_id, session_id, enrollment_id, status (present/absent/late/excused), source (manual), marked_by, marked_at, revision, timestamps — **unique (session_id, enrollment_id)** |
 | `attendance_tokens` | session_id, token (hashed), expires_at — QR check-in |
-| `exams` | id, batch_id, title, type, exam_date, total_marks, weight_percent, status |
-| `exam_results` | id, exam_id, enrollment_id, marks_obtained, grade, entered_by, submitted_at, published_at |
+| `session_check_ins` | session_id, enrollment_id (unique pair), checked_in_at. Instructor confirmation creates the official attendance record. |
+| `exams` | id, batch_id, title, type, exam_date, full_marks, weight_percent, status, revision, submitted_by, submitted_at |
+| `exam_results` | exam_id, enrollment_id (unique pair), score, absent, entered_by |
+| `published_results` | enrollment_id (unique), basis_points, grade, passed, details, boundaries, published_by, created_at |
 | `grade_scales` | id, name, boundaries (jsonb) |
-| `certificates` | id, enrollment_id, serial (unique), issued_at, issued_by, template_version, pdf_file_id, status (issued/revoked), revoked_reason, supersedes_id |
+| `certificates` | enrollment_id, published_result_id, serial (unique UUID), student_name, course_name, issued_at, issued_by, template_version, revoked_at, revoked_by, revoked_reason, supersedes_id. One active serial per enrollment. Render PDFs from the issued snapshot on demand. |
 
 Attendance percentages are **computed** from `attendance_records` against sessions with status `held`. Never store a percentage that can drift from the records.
 
@@ -184,7 +186,8 @@ erDiagram
     BATCHES ||--o{ EXAMS : assesses
     EXAMS ||--o{ EXAM_RESULTS : grades
     ENROLLMENTS ||--o{ EXAM_RESULTS : scored
-    ENROLLMENTS ||--o| CERTIFICATES : awards
+    ENROLLMENTS ||--o| PUBLISHED_RESULTS : earns
+    PUBLISHED_RESULTS ||--o{ CERTIFICATES : awards
     ENROLLMENTS ||--o| ENROLLMENT_MAPPINGS : synced_as
     COURSES ||--o| COURSE_MAPPINGS : mapped_to
     USERS ||--o{ AUDIT_LOGS : performs

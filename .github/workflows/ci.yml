@@ -183,6 +183,14 @@ jobs:
           DB_USERNAME: ims
           DB_PASSWORD: secret
 
+      - name: Academic workflows against Postgres
+        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='AcademicResultsTest|AttendanceRegisterTest' --fail-on-skipped
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_USERNAME: ims
+          DB_PASSWORD: secret
+
       # The outbox test suites against Postgres: dialect-sensitive scenarios
       # involving branch scoping, race‑safe retry/dismiss, and audit‑log access
       # controls. These catch Postgres‑specific JSON handling, numeric‑string SUM

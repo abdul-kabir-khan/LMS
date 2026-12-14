@@ -1,6 +1,6 @@
 # Development Roadmap
 
-**13 December 2026 review** · This is the historical phase checklist. See the [completion plan](COMPLETION_PLAN.md) for evidence, remaining work and revised effort, and the [requirements tracker](REQUIREMENTS_TRACKER.md) for sign-off. Checkboxes alone do not establish readiness of the current build.
+**14 December 2026 review** · This is the historical phase checklist. See the [completion plan](COMPLETION_PLAN.md) for evidence, remaining work and revised effort, and the [requirements tracker](REQUIREMENTS_TRACKER.md) for sign-off. Checkboxes alone do not establish readiness of the current build.
 
 Estimates assume one experienced full-stack developer with AI assistance, part-time design support, and an available institute stakeholder for decisions. Durations are working weeks, not calendar promises.
 
@@ -125,15 +125,15 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 ## Phase 6 — Attendance, Exams, Results, Certificates (3 weeks)
 
 - [x] Manual register for assigned sessions with four statuses, audited corrections and a mobile layout
-- [ ] QR check-in with expiring session token
-- [ ] Attendance percentage computation and threshold alerts
-- [ ] Exam setup and marks entry with submission lock
-- [ ] Grade scales, result computation, publication with notification
-- [ ] Result card PDF
-- [ ] Certificate eligibility rules (attendance + fees + result)
-- [ ] Certificate issuance with serial, PDF, and template version
-- [ ] Public verification page; revocation and re-issue
-- [ ] Academic and attendance reports
+- [x] QR check-in with expiring session token
+- [x] Attendance percentage computation and threshold alerts
+- [x] Exam setup and marks entry with submission lock
+- [x] Grade scales, result computation, publication with notification
+- [x] Result card PDF
+- [x] Certificate eligibility rules (attendance + fees + result)
+- [x] Certificate issuance with serial, PDF, and template version
+- [x] Public verification, revocation and reissue
+- [x] Batch grade distribution and attendance report
 
 **Exit criteria:** attendance can be taken on a phone in under a minute; a student under the attendance threshold cannot be issued a certificate; an unpaid student cannot be issued a certificate; a certificate verifies publicly and fails verification after revocation.
 
@@ -141,14 +141,14 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 
 ## Phase 7 — Portals and Notifications (2.5 weeks)
 
-- [ ] Student dashboard, fee statement, attendance detail, results, certificates
-- [ ] Instructor dashboard, rosters, attendance, marks entry
-- [ ] Notification templates (localisation keys) and delivery logging
+- [x] Student dashboard, fee statement, attendance detail, results, certificates
+- [x] Instructor dashboard, rosters, attendance, marks entry
+- [ ] Extend academic notification templates and delivery logging to all remaining events
 - [ ] Guardian notifications: same-day absence alerts and fee reminders to the primary guardian over SMS/WhatsApp (follow-up 8)
 - [ ] Document expiry watch: flag documents expiring within 30 days on the dashboard and by email (follow-up 9)
 - [ ] Operations dashboard: seats sold vs capacity, enrollments per month, expiring documents, fee grace breaches (follow-up 14)
-- [ ] In-app notification centre
-- [ ] PWA manifest, service worker, offline shell
+- [x] Academic notification centre with persisted read state
+- [x] PWA manifest, service worker, offline shell
 - [ ] Accessibility pass (WCAG 2.2 AA) on primary flows
 - [ ] Mobile QA at 360 px
 
@@ -161,7 +161,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [ ] Performance: index review, N+1 elimination, p95 targets measured and met
 - [ ] Security: ASVS L2 self-assessment, penetration test, findings closed
 - [ ] Backup automation + documented restore rehearsal
-- [ ] Audit log viewer: search by actor, entity and date without SQL (follow-up 6)
+- [x] Audit log viewer: search by actor, entity and date without SQL (follow-up 6)
 - [ ] Retention and purge jobs implementing `DATA_MODEL.md` §7, never touching ledger, audit or certificate rows (follow-up 12)
 - [ ] Monitoring: uptime, queue depth, outbox dead count, error rate; alerts wired
 - [ ] Seed production reference data (roles, permissions, grade scales, document types, branches)

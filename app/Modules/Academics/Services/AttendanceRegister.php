@@ -65,8 +65,10 @@ final class AttendanceRegister
             $roster->whereKey($records->keys()->all());
         }
         $enrollments = ($lock ? $roster->lockForUpdate() : $roster)->get();
+        $scans = DB::table('session_check_ins')->where('session_id', $session->id)
+            ->whereIn('enrollment_id', $enrollments->modelKeys())->orderBy('id')->pluck('enrollment_id')->all();
         $version = hash('sha256', json_encode([
-            $session->id, $session->date->toDateString(), $session->starts_at, $session->status,
+            $scans, $session->id, $session->date->toDateString(), $session->starts_at, $session->status,
             $enrollments->modelKeys(), $records->pluck('revision', 'enrollment_id'),
         ], JSON_THROW_ON_ERROR));
 
@@ -74,6 +76,7 @@ final class AttendanceRegister
             'session' => $session,
             'enrollments' => $enrollments,
             'records' => $records,
+            'scans' => $scans,
             'version' => $version,
             'started' => now($batch->branch->timezone)->format('Y-m-d H:i:s') >= $session->date->toDateString().' '.$session->starts_at,
         ];
@@ -113,8 +116,16 @@ final class AttendanceRegister
             if ($rows === []) {
                 return;
             }
+            $affected = $data['enrollments']->whereIn('id', array_keys($after))->pluck('student.user_id', 'id')->filter();
+            $stats = app(StudentAttendance::class);
+            $previous = $affected->isEmpty() ? [] : $stats->attendance($slot->batch, $affected->keys()->all());
             AttendanceRecord::query()->upsert($rows, ['session_id', 'enrollment_id'], ['status', 'marked_by', 'marked_at', 'revision']);
             $slot->update(['status' => SessionStatus::Held]);
+            if ($previous) {
+                $updated = $stats->attendance($slot->batch, $affected->keys()->all());
+                $warnings = $affected->filter(fn ($user, $id) => ! $previous[$id]['below'] && $updated[$id]['below']);
+                app(AcademicNotices::class)->send($slot->batch, 'warning', $warnings->all());
+            }
             app(AuditLogger::class)->log('attendance.saved', $slot, ['marks' => $before], ['marks' => $after], $slot->batch->branch_id);
         }, 3);
     }

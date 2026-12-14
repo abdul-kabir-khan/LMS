@@ -1,14 +1,16 @@
 # LMS2 requirements tracker
 
-**Local progress after the baseline** · These checks apply to the 13 December Windows recovery build. The counts below preserve the audit at the original revision. Institute acceptance is still pending.
+**Local progress after the baseline** · These checks apply to the 14 December Windows demonstration build. The counts below preserve the audit at the original revision. Institute acceptance is still pending.
 
 | Requirement | Evidence and remaining work |
 |---|---|
 | FR-WEB-01/02/03/05 | PublicCatalogTest and AdmissionsEnquiryTest cover the new site pages, filters and enquiry handling. Confirm the institute's real course copy, staff details and mailbox before launch. |
 | FR-ADM-10 | StudentImportTest covers importing existing students. Preview and intake of walk-in applications remain separate work. |
 | FR-FIN-04/05/08 | ApplicationConversionTest exercises the staff invoice and payment controls, student balances, a second approver and PDF receipts. RefundTest checks reopening installments and ledger variances. Staff select the payment plan before issuing an invoice. Automatic issuance and real payout evidence remain open. |
-| FR-POR-01/02/03 | The verified account lists batches, payments, credits, fees, receipts, next class and attendance history. Grades, Moodle access and student usability testing remain open. |
-| FR-ACA-02/03/05/07 and FR-POR-05/06 | BatchTest covers schedule conflicts. AttendanceRegisterTest covers access, corrections, stale forms, future sessions and 60 students. AttendancePercentageTest covers the threshold. Confirm the late and excused policy with the institute, time the workflow with an instructor and finish notifications and marks entry. |
+| FR-POR-01/02/03 | The verified account lists batches, payments, credits, fees, receipts, next class and attendance history. Published grades and certificates have private download links. Moodle access and student usability testing remain open. |
+| FR-ACA-02/03/05/07 and FR-POR-05/06 | BatchTest covers schedule conflicts. AttendanceRegisterTest covers access, corrections, stale forms, future sessions and 60 students. AttendancePercentageTest covers the threshold. Confirm the late and excused policy with the institute, time the workflow with an instructor and check email delivery beyond the local mailbox. |
+| FR-ACA-06/08–14 and FR-POR-04/07 | AttendanceRegisterTest checks scan eligibility, duplicate refusal, expiry and instructor confirmation. AcademicResultsTest covers marks, review, notices, downloads, verification and reissue. ApplicationConversionTest checks clearance before and after payment and refund. |
+| FR-POR-09 | The portal includes a manifest, install icons and an offline fallback. Verify installation across target devices. |
 
 **Baseline · main at db63eb3 · 13 December 2026**
 

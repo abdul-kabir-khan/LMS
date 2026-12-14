@@ -66,6 +66,10 @@ class AdminPanelProvider extends StaffPanelProvider
                     ->group('Academics')->icon('heroicon-o-calendar-days')
                     ->visible(fn (): bool => auth()->user()?->can('academics.attendance.mark') === true)
                     ->url(fn (): string => route('filament.teaching.home')),
+                NavigationItem::make(fn (): string => __('assessment.title'))
+                    ->group('Academics')->icon('heroicon-o-clipboard-document-check')
+                    ->visible(fn (): bool => auth()->user()?->can('academics.result.enter') === true)
+                    ->url(fn (): string => route('filament.teaching.results')),
                 NavigationItem::make(fn (): string => __('learning.mapping.index_title'))
                     ->group('Learning')->icon('heroicon-o-academic-cap')
                     ->visible(fn (): bool => auth()->user()?->can('learning.mapping.manage') === true)

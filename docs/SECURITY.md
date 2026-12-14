@@ -234,3 +234,9 @@ A backup never restored successfully is not a backup.
 - [ ] Sentry scrubbing verified with a test exception containing a fake token
 - [ ] Moodle self-registration disabled and guest access reviewed
 - [ ] Logs checked for PII leakage
+
+## Academic records
+
+Staff access depends on the active branch, assignment and permission. Courses may require independent publication. Corrections to submitted marks require administrator authority and an audited reason. Published grades are locked. Student PDF requests require a signed URL and a current account-to-enrollment match. Reissue invalidates older download links. Public verification discloses only the holder, course, issue date and validity. Keep verification URLs private when sharing would expose a student's identity.
+
+The service worker stores only the static offline page. It never stores authenticated responses, downloads or forms. The QR code is a time-limited link for a class. Forwarding a code is possible, so instructors verify attendance before it counts.

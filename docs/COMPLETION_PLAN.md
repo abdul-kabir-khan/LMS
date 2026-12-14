@@ -1,10 +1,17 @@
 # LMS2 completion plan
 
-**13 December 2026 · Local demonstration available. Hold public deployment.** See [Start here](START_HERE.md) for the working installation. This update supersedes the original build blockers below. The original tables and estimates are a baseline for the work that follows.
+**14 December 2026 · Local demonstration available. Hold public deployment.** See [Start here](START_HERE.md) for the working installation. This update supersedes the original build blockers below. The original tables and estimates are a baseline for the work that follows.
 
 The Windows installation has eight healthy services. The student account now shows its linked enrollment, invoice, net payments, balance and next installment. The conversion test covers a three-part invoice, partial and final payments, a separately approved refund and isolation from another applicant. Staff can search and import students, check the audit trail and use the reconciliation report. Course availability accounts for held seats. The site has working contact, FAQ and about pages.
 
-Next verify the complete flow with institute staff using sample data, complete the Moodle test environment, provision a learner and demonstrate restricted access and revocation with single sign-on. Test Safepay in its sandbox before enabling real payments. Attendance, exams, certificates, instructor tools and the rest of the student portal remain open.
+Next verify the complete flow with institute staff using sample data, complete the Moodle test environment, provision a learner and demonstrate restricted access and revocation with single sign-on. Test Safepay in its sandbox before enabling real payments. The teaching register, QR check-in, gradebook, published cards, eligibility checks, serial verification and academic notices are connected. See [staff instructions](START_HERE.md#try-exams-and-certificates).
+
+### Work remaining after this build
+
+1. **Institute acceptance** · Confirm attendance and grading defaults, certificate layout, reviewer policy and invoice timing. Time a complete mobile register and review correction, refund and reissue examples with sample data.
+2. **Integration checks** · Complete the F and L scenarios below with sandbox accounts, including checkout reconciliation and revocation of Moodle access. Keep production providers disabled pending those checks.
+3. **Portal and office work** · Finish expiring-document reminders, admissions and operational reports, delivery recovery for all message types, the accessibility review and the device matrix. Only a static connection reminder is available offline.
+4. **Release checks** · Complete H1–H5 below. Rehearse restoring a backup in an isolated environment, measure performance, review retention and permissions, validate monitoring, train staff and obtain pilot approval. No public deployment or real student data before acceptance.
 
 ### Local verification record
 

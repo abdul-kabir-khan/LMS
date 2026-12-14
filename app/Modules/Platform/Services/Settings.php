@@ -111,6 +111,13 @@ final class Settings
         );
     }
 
+    public function attendanceThresholdPercentFor(int $branchId): int
+    {
+        return (int) ($this->valuesFor($branchId)['attendance_threshold_percent']
+            ?? $this->valuesFor(null)['attendance_threshold_percent']
+            ?? config('institute.attendance_threshold_percent', 75));
+    }
+
     /**
      * @return array<string, mixed>
      */

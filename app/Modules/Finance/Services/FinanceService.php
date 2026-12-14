@@ -867,6 +867,24 @@ final class FinanceService
         return $total;
     }
 
+    /** Called inside the certificate transaction. An unbilled course is not evidence of payment. */
+    public function clearedForCertificate(Enrollment $enrollment): bool
+    {
+        $invoices = Invoice::query()->where('enrollment_id', $enrollment->id)
+            ->where('branch_id', $enrollment->branch_id)->where('status', '!=', InvoiceStatus::Void)
+            ->orderBy('id')->lockForUpdate()->get();
+        if ($invoices->isEmpty()) {
+            return $enrollment->fee_paisa === 0;
+        }
+        $assignment = FeeAssignment::query()->where('enrollment_id', $enrollment->id)->first();
+        if (! $assignment || $invoices->sum('amount_paisa') < $assignment->payable_paisa) {
+            return false;
+        }
+
+        return $invoices->every(fn (Invoice $invoice): bool => $invoice->status === InvoiceStatus::Paid
+            && $invoice->outstanding()->isZero());
+    }
+
     private function assignmentForEnrollment(int $enrollmentId): FeeAssignment
     {
         $assignment = FeeAssignment::query()

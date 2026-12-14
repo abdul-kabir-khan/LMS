@@ -19,6 +19,10 @@ final class NotificationDelivery extends Model
     /** @var list<string> */
     protected $fillable = [
         'kind',
+        'user_id',
+        'branch_id',
+        'batch_code',
+        'read_at',
         'recipient',
         'status',
         'sent_at',
@@ -28,6 +32,7 @@ final class NotificationDelivery extends Model
     protected function casts(): array
     {
         return [
+            'read_at' => 'datetime',
             'sent_at' => 'datetime',
         ];
     }

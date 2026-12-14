@@ -24,7 +24,10 @@ Status: approved. Implements ADR-007 (Moodle via WS only), ADR-008 (outbox), ADR
 | OIDC provider `/oauth/*` | Moodle (and future systems) | Authorization code + PKCE | Stable contract |
 | Payment webhooks `/api/webhooks/{provider}` | Gateway | Provider signature (HMAC) | Provider-defined |
 | Moodle Web Services (outbound) | IMS → Moodle | Moodle token per service | Moodle-managed |
-| Certificate verification `/verify/{serial}` | Public, unauthenticated | None | Stable, cacheable |
+| Certificate verification `/verify/{serial}` | Public, unauthenticated | None | No-store. UUID serial, 60 requests per minute. Unknown serial returns 404. |
+| Student PDFs `/apply/results/{enrollment}/{document}` | Verified enrollment owner | Ten-minute signature | Transcript or current certificate with matching serial |
+| Class check-in `/apply/check-in/{session}` | Verified enrolled account | Signed through the first 30 minutes | GET previews and POST confirms once. Instructor reviews before saving. |
+| Teaching results `/teaching/results` | Authorized teaching staff | Staff session | Batch-scoped mark entry, publication and credentials |
 
 The first-party UI is **not** built on the public API. Duplicating a JSON contract for our own pages adds auth surface and latency for no benefit (ADR-004).
 

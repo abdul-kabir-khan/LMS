@@ -184,14 +184,17 @@ final class ApplicationConversionTest extends TestCase
                 'reference' => 'ACCOUNT',
             ])->assertHasNoActionErrors();
         $this->assertSame(400_000, $invoice->fresh()->paidPaisa());
+        $this->assertFalse($finance->clearedForCertificate($enrollment));
         $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()->assertSee('8,000')->assertSee('4,000');
         $this->actingAs($collector);
         $payment = $finance->recordPayment($invoice, 800_000, PaymentMethod::Cash, $collector, reference: 'BALANCE');
+        $this->assertTrue($finance->clearedForCertificate($enrollment));
         $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()->assertSee(__('student_account.settled'));
         $this->actingAs($collector);
         $refund = $finance->requestRefund($payment, 100_000, 'Correction', $collector);
         $this->actingAs($approver);
         $approved = $finance->approveRefund($refund, $approver);
+        $this->assertFalse($finance->clearedForCertificate($enrollment));
         Livewire::test(ListInvoices::class)
             ->callAction(TestAction::make('issueReceipt')->table($invoice))
             ->assertHasNoActionErrors();

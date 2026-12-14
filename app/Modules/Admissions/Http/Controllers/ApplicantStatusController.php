@@ -10,16 +10,32 @@ use App\Modules\Admissions\Models\Application;
 use App\Modules\Finance\Enums\InvoiceStatus;
 use App\Modules\Finance\Enums\RefundStatus;
 use App\Modules\Finance\Models\Invoice;
+use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Students\Models\Student;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class ApplicantStatusController
 {
+    public function read(Request $request, int $notice): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isActive(), 403);
+        $item = NotificationDelivery::query()->where('user_id', $user->id)
+            ->where('branch_id', $user->branch_id)->whereNotNull('batch_code')->findOrFail($notice);
+        if (! $item->read_at) {
+            $item->update(['read_at' => now()]);
+        }
+
+        return back();
+    }
+
     public function __invoke(Request $request): View
     {
         $user = $request->user();
 
+        abort_unless($user->isActive(), 403);
         $applicant = Applicant::query()->where('user_id', $user?->id)->first();
 
         // Every application, not just the newest: a re-application must not hide
@@ -51,7 +67,7 @@ class ApplicantStatusController
         $student = Student::query()
             ->where('user_id', $user->id)
             ->where('branch_id', $user->branch_id)
-            ->with('enrollments.batch.course')
+            ->with(['enrollments.batch.course', 'enrollments.result', 'enrollments.certificate'])
             ->first();
 
         $invoices = $student === null ? collect() : Invoice::query()
@@ -68,6 +84,9 @@ class ApplicantStatusController
             ->groupBy('enrollment_id');
 
         return view('applicant.status', [
+            'notices' => NotificationDelivery::query()->where('user_id', $user->id)
+                ->where('branch_id', $user->branch_id)->whereNotNull('batch_code')
+                ->latest('id')->simplePaginate(5, ['*'], 'notices')->fragment('notices'),
             'attendance' => $student ? app(StudentAttendance::class)->overview($student) : [],
             'student' => $student,
             'invoices' => $invoices,

@@ -3,6 +3,11 @@
 declare(strict_types=1);
 
 return [
+    'scan' => 'Show class check-in code',
+    'instructions' => 'Students can scan and confirm during the first 30 minutes. Reload before marking to see check-ins. Check the suggested marks before saving.',
+    'check_in' => 'Confirm my attendance',
+    'checked_in' => 'Check-in received. Your instructor will confirm the register.',
+    'scanned' => 'Checked in',
     'title' => 'Attendance',
     'teaching' => 'Instructor sign-in',
     'sessions' => 'Class register',

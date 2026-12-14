@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Modules\Academics\Http\Controllers\CertificateController;
+use App\Modules\Academics\Http\Controllers\CheckInController;
 use App\Modules\Academics\Http\Controllers\PublicCatalogController;
 use App\Modules\Admissions\Http\Controllers\ApplicantApplicationController;
 use App\Modules\Admissions\Http\Controllers\ApplicantDocumentController;
@@ -26,6 +28,13 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('home'))->name('home');
 Route::view('/about', 'about')->name('about');
+Route::get('/verify/{serial}', [CertificateController::class, 'verify'])->whereUuid('serial')->middleware('throttle:60,1')->name('certificate.verify');
+Route::match(['get', 'post'], '/apply/check-in/{session}', CheckInController::class)
+    ->whereNumber('session')->middleware(['signed', 'auth', 'verified', SetBranchContext::class, 'throttle:20,1'])
+    ->name('applicant.checkin');
+Route::get('/apply/results/{enrollment}/{document}', [CertificateController::class, 'download'])
+    ->whereIn('document', ['certificate', 'transcript'])->middleware(['auth', 'verified', 'signed', SetBranchContext::class])
+    ->name('applicant.results.download');
 
 // Public catalog: published courses only (ROADMAP Phase 3).
 Route::get('/catalog', [PublicCatalogController::class, 'index'])->name('catalog.index');
@@ -59,6 +68,8 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/apply/status', ApplicantStatusController::class)
         ->middleware(['verified', SetBranchContext::class])
         ->name('applicant.status');
+    Route::post('/apply/notices/{notice}/read', [ApplicantStatusController::class, 'read'])
+        ->whereNumber('notice')->middleware(['verified', SetBranchContext::class])->name('applicant.notice.read');
 
     Route::get('/apply/receipts/{receipt}', ReceiptDownloadController::class)
         ->middleware(['verified', 'signed', SetBranchContext::class])
