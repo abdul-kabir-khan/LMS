@@ -28,6 +28,16 @@
             {{ __('ui.applicant.status_intro', ['name' => $applicant?->first_name ?? $user->name]) }}
         </p>
 
+        @if ($expiring->isNotEmpty())
+            <section class="mt-6 rounded-xl bg-amber-50 p-4 text-amber-950">
+                <h2 class="font-semibold">{{ __('assessment.due') }}</h2>
+                <ul class="mt-2">
+                    @foreach ($expiring as $document)
+                        <li>{{ $document->document_type->getLabel() }} · {{ $document->expires_at->format('d M Y') }}</li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
         @if ($notices->isNotEmpty())
             <details id="notices" class="mt-6 rounded-xl border border-slate-200 bg-white p-4" @if(request()->has('notices')) open @endif>
                 <summary class="cursor-pointer font-semibold">

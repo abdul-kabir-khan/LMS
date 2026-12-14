@@ -10,10 +10,16 @@ Next verify the complete flow with institute staff using sample data, complete t
 
 1. **Institute acceptance** · Confirm attendance and grading defaults, certificate layout, reviewer policy and invoice timing. Time a complete mobile register and review correction, refund and reissue examples with sample data.
 2. **Integration checks** · Complete the F and L scenarios below with sandbox accounts, including checkout reconciliation and revocation of Moodle access. Keep production providers disabled pending those checks.
-3. **Portal and office work** · Finish expiring-document reminders, admissions and operational reports, delivery recovery for all message types, the accessibility review and the device matrix. Only a static connection reminder is available offline.
+3. **Portal and office work** · Finish admissions and operational exports, delivery recovery for all message types, the accessibility review and the device matrix. Only a static connection reminder is available offline.
 4. **Release checks** · Complete H1–H5 below. Rehearse restoring a backup in an isolated environment, measure performance, review retention and permissions, validate monitoring, train staff and obtain pilot approval. No public deployment or real student data before acceptance.
 
-### Local verification record
+### 14 December verification
+
+The staff dashboard now links to the expiring document list. The scheduled command `php artisan students:expiry-reminders --dry-run` previews eligible reminders without sending them. OfficeOverviewTest covers the 30-day window, repeat runs, branch isolation and role restrictions. ApplicationConversionTest covers overdue invoice counts and clearance after payment and refund.
+
+The 14 December teaching build passed GitHub's four checks after upgrading Predis to 3.8.1. The main test job passed 541 tests and skipped 18 environment-dependent tests. A separate PostgreSQL job passed ten attendance and result tests. Edge displayed the batch list and gradebook at 360 pixels without horizontal overflow. A disconnected local test server returned only the static offline page.
+
+### Earlier recovery verification record
 
 | Check | Observed result |
 |---|---|
@@ -21,7 +27,7 @@ Next verify the complete flow with institute staff using sample data, complete t
 | SQLite | 546 tests, 528 passed and 18 skipped, with no failures. After the staff form correction, 73 focused tests passed. The expanded individual conversion test also passed with 36 assertions after adding receipt downloads. |
 | PostgreSQL | 545 tests, 542 passed and 3 skipped on the recovery snapshot. After the final receipt changes 35 focused tests passed with 198 assertions. The focused runs overlap with the full suites. |
 | Staff and student flow | ApplicationConversionTest uses the staff panel to issue a three-part invoice and record cash, then checks the balance, paid status, approval by a different user, original and credit receipts, a successful PDF download, unsigned-link rejection and denial to another student. |
-| Build | Vite and static analysis passed. All 433 PHP files outside Blade parsed. Repository-wide Pint still flags brace formatting in the applied 2026_12_13_000001 OIDC migration. The project rules prohibit editing applied migrations. |
+| Build | Vite and static analysis passed. All 433 PHP files outside Blade parsed. Pint originally flagged brace formatting in an applied migration. The repository now preserves that file and passes the style check. |
 
 The applied OIDC migration now has a byte-for-byte regression test against revision db63eb3. Pint leaves that single file untouched. All migrations still run during database tests.
 

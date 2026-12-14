@@ -255,3 +255,7 @@ erDiagram
 | Progress snapshots | 2 years | Engagement trends |
 
 Purging is a scheduled, logged job. It never touches ledger, audit, or certificate rows.
+
+## Student notifications
+
+The delivery log supports optional user and branch ownership, a batch code for class messages, and a read timestamp independent of email delivery. Academic notices use the linked verified account. Document reminders key each delivery by document, expiry date, branch and user. The daily job locks each eligible document before checking for a previous delivery. Retry the failed queue job to reuse its delivery record. A changed deadline creates a separate reminder.

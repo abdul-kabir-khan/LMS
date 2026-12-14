@@ -11,6 +11,7 @@ use App\Modules\Learning\Jobs\PullMoodleProgressJob;
 use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\DeadJobReport;
 use App\Modules\Platform\Support\SchedulerHeartbeat;
+use App\Modules\Students\Services\DocumentReminders;
 use App\Support\Money;
 use Carbon\Carbon;
 use Illuminate\Foundation\Inspiring;
@@ -252,3 +253,11 @@ Schedule::command('learning:pull-progress')
     ->dailyAt('02:30')
     ->withoutOverlapping(60)
     ->name('pull moodle progress');
+
+Artisan::command('students:expiry-reminders {--dry-run}', function (): void {
+    $preview = (bool) $this->option('dry-run');
+    $count = app(DocumentReminders::class)->run($preview);
+    $this->info(($preview ? 'Eligible' : 'Queued').' document reminders: '.$count);
+})->purpose('Notify verified student accounts of documents expiring within 30 days.');
+
+Schedule::command('students:expiry-reminders')->dailyAt('04:00')->withoutOverlapping(60);

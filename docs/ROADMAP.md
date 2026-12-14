@@ -145,8 +145,8 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Instructor dashboard, rosters, attendance, marks entry
 - [ ] Extend academic notification templates and delivery logging to all remaining events
 - [ ] Guardian notifications: same-day absence alerts and fee reminders to the primary guardian over SMS/WhatsApp (follow-up 8)
-- [ ] Document expiry watch: flag documents expiring within 30 days on the dashboard and by email (follow-up 9)
-- [ ] Operations dashboard: seats sold vs capacity, enrollments per month, expiring documents, fee grace breaches (follow-up 14)
+- [x] Document expiry watch: flag documents expiring within 30 days on the dashboard and by email (follow-up 9)
+- [x] Operations dashboard with occupancy, held places, intake this month, expiring documents and overdue invoice counts
 - [x] Academic notification centre with persisted read state
 - [x] PWA manifest, service worker, offline shell
 - [ ] Accessibility pass (WCAG 2.2 AA) on primary flows

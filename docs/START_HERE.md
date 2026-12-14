@@ -41,6 +41,14 @@ For example, the sample DIT-101 course costs Rs 45,000. If you choose three inst
 4. **Publication is final.** Check the roster and marks first. Publish to release result cards and queue notices. Students with verified accounts can read class notifications and download their own result card from [My status](http://localhost:8082/apply/status).
 5. Use **Issue certificate** for a passing student with recorded attendance at or above the branch minimum and cleared fees. An unpriced enrollment needs a fee decision first. Open the verification link to see the name, course, date and validity. To correct a certificate, revoke with a reason, correct the underlying record and reissue. The old serial remains revoked. Student PDF links expire after ten minutes. Refresh the page to obtain new links.
 
+## Check daily office work
+
+Open the [staff dashboard](http://localhost:8082/admin). Your account permissions determine which totals appear.
+
+- Occupied seats count active enrollments in planned or active batches with a capacity limit. Reserved offers appear separately. Monthly intake counts new, non-cancelled enrollments through today.
+- Select **Documents expiring within 30 days** to see affected students. Open each student’s documents for the expiry date. Students see their own dates in **My status**. The daily check queues one reminder per document, expiry date and verified account, including documents due today. A changed expiry date becomes eligible when it enters the window.
+- The overdue total counts distinct issued invoices with an unpaid installment beyond the branch grace period. One invoice with multiple late installments counts once.
+
 ## Install the portal
 
 In a supported browser, open [My status](http://localhost:8082/apply/status) and use the browser's install option. The shortcut opens the student account. Offline mode shows a connection reminder. Reconnect to submit work or view records.

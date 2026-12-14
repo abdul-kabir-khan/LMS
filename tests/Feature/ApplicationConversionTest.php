@@ -25,6 +25,7 @@ use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
+use App\Modules\Platform\Services\OfficeSummary;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -176,6 +177,9 @@ final class ApplicationConversionTest extends TestCase
             ->assertHasNoActionErrors();
         $invoice = Invoice::query()->sole();
         $this->assertCount(3, $invoice->installments);
+        $this->travel(1)->year();
+        $this->assertSame(1, app(OfficeSummary::class)->forUser($collector)['late_fees']);
+        $this->travelBack();
         Livewire::test(ListInvoices::class)
             ->callAction(TestAction::make('recordPayment')->table($invoice), [
                 'amount_rupees' => '4000',
@@ -189,6 +193,7 @@ final class ApplicationConversionTest extends TestCase
         $this->actingAs($collector);
         $payment = $finance->recordPayment($invoice, 800_000, PaymentMethod::Cash, $collector, reference: 'BALANCE');
         $this->assertTrue($finance->clearedForCertificate($enrollment));
+        $this->assertSame(0, app(OfficeSummary::class)->forUser($collector)['late_fees']);
         $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()->assertSee(__('student_account.settled'));
         $this->actingAs($collector);
         $refund = $finance->requestRefund($payment, 100_000, 'Correction', $collector);

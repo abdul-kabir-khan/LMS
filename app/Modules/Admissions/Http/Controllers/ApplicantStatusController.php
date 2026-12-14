@@ -12,6 +12,7 @@ use App\Modules\Finance\Enums\RefundStatus;
 use App\Modules\Finance\Models\Invoice;
 use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Students\Models\Student;
+use App\Modules\Students\Services\DocumentReminders;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -84,6 +85,9 @@ class ApplicantStatusController
             ->groupBy('enrollment_id');
 
         return view('applicant.status', [
+            'expiring' => $student?->branch?->is_active
+                ? app(DocumentReminders::class)->due($student->branch)->where('student_id', $student->id)->orderBy('expires_at')->get()
+                : collect(),
             'notices' => NotificationDelivery::query()->where('user_id', $user->id)
                 ->where('branch_id', $user->branch_id)->whereNotNull('batch_code')
                 ->latest('id')->simplePaginate(5, ['*'], 'notices')->fragment('notices'),

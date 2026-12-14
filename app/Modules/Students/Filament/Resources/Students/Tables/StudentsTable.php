@@ -7,14 +7,18 @@ namespace App\Modules\Students\Filament\Resources\Students\Tables;
 use App\Modules\Learning\Enums\LrnSyncState;
 use App\Modules\Learning\Services\LearningSyncStatus;
 use App\Modules\Platform\Filament\Actions\MoveToBranchAction;
+use App\Modules\Platform\Models\Branch;
 use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
+use App\Modules\Students\Services\DocumentReminders;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class StudentsTable
 {
@@ -67,6 +71,22 @@ class StudentsTable
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
+                Filter::make('expiring')
+                    ->label(__('assessment.due'))
+                    ->visible(fn (): bool => auth()->user()?->can('students.document.view') === true)
+                    ->query(function (Builder $query): Builder {
+                        $actor = auth()->user();
+                        abort_unless($actor && $actor->can('students.document.view'), 403);
+                        $branches = Branch::query()->where('is_active', true)
+                            ->when(! $actor->isSuperAdmin(), fn ($q) => $q->whereKey($actor->branch_id))->get();
+
+                        return $query->where(function (Builder $students) use ($branches): void {
+                            $students->whereRaw('1 = 0');
+                            foreach ($branches as $branch) {
+                                $students->orWhereIn('students.id', app(DocumentReminders::class)->due($branch)->select('student_id'));
+                            }
+                        });
+                    }),
                 SelectFilter::make('status')
                     ->label(__('academics.student.status'))
                     ->options(StudentStatus::class),

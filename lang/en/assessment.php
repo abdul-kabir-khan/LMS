@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 return [
+    'expiry' => 'Document renewal due', 'email_expiry' => 'A document on your student record expires within 30 days. Sign in to review its expiry date and contact the office.',
+    'due' => 'Documents expiring within 30 days', 'occupied' => 'Occupied seats', 'held' => ':count seats held for offers',
+    'month' => 'New enrollments this month', 'late_fees' => 'Invoices past the grace period',
     'notices' => 'Class notifications', 'read' => 'Mark as read', 'unread' => 'Unread',
     'review' => 'Require a separate reviewer to publish results',
     'reviewer' => 'Ask a different reviewer to publish. You entered marks or submitted an exam for this course.',

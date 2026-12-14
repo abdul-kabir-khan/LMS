@@ -93,6 +93,13 @@ final class Settings
         return (int) $this->get('fee_grace_days', config('institute.fee_grace_days', 0));
     }
 
+    public function feeGraceDaysFor(int $branchId): int
+    {
+        return (int) ($this->valuesFor($branchId)['fee_grace_days']
+            ?? $this->valuesFor(null)['fee_grace_days']
+            ?? config('institute.fee_grace_days', 0));
+    }
+
     public function studentNumberPrefix(): string
     {
         return (string) $this->get('student_number_prefix', config('institute.student_number_prefix', 'INS'));
