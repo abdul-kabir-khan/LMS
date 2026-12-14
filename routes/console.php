@@ -8,6 +8,7 @@ use App\Modules\Finance\Support\InstallmentAging;
 use App\Modules\Finance\Support\LedgerReconciliation;
 use App\Modules\Learning\Jobs\ProcessOutboxJob;
 use App\Modules\Learning\Jobs\PullMoodleProgressJob;
+use App\Modules\Learning\Services\LearningService;
 use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\DeadJobReport;
 use App\Modules\Platform\Support\SchedulerHeartbeat;
@@ -261,3 +262,11 @@ Artisan::command('students:expiry-reminders {--dry-run}', function (): void {
 })->purpose('Notify verified student accounts of documents expiring within 30 days.');
 
 Schedule::command('students:expiry-reminders')->dailyAt('04:00')->withoutOverlapping(60);
+
+Artisan::command('learning:reconcile-access {--dry-run}', function (): void {
+    $count = app(LearningService::class)->reconcileAccess((bool) $this->option('dry-run'));
+    $this->info('Learning access changes: '.$count);
+})->purpose('Queue suspension and reinstatement for confirmed Moodle courses.');
+
+Schedule::command('learning:reconcile-access')->everyFifteenMinutes()->withoutOverlapping(30)
+    ->when(fn () => filled(config('moodle.base_url')) && filled(config('moodle.token')));

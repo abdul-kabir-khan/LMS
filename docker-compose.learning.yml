@@ -1,0 +1,25 @@
+name: lms2-learning
+services:
+  database:
+    image: lms2/learning-db:local
+    build: ./docker/moodle-local
+    ports:
+      - "127.0.0.1:5443:5432"
+    secrets:
+      - root-key
+      - learning-key
+    volumes:
+      - learning-data:/var/lib/lms2
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "learning", "-d", "learning"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+secrets:
+  root-key:
+    file: ./.tools/moodle-build/root-key
+  learning-key:
+    file: ./.tools/moodle-build/learning-key
+volumes:
+  learning-data:

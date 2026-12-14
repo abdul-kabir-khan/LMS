@@ -40,6 +40,12 @@ final class EnrollmentMoodleObserver
             return;
         }
 
+        if ($enrollment->status === EnrollmentStatus::Active) {
+            app(LearningService::class)->pushEnrolledStudent($enrollment);
+
+            return;
+        }
+
         if (! in_array($enrollment->status, [EnrollmentStatus::Withdrawn, EnrollmentStatus::Cancelled], true)) {
             return;
         }

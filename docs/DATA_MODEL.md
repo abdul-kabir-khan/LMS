@@ -259,3 +259,5 @@ Purging is a scheduled, logged job. It never touches ledger, audit, or certifica
 ## Student notifications
 
 The delivery log supports optional user and branch ownership, a batch code for class messages, and a read timestamp independent of email delivery. Academic notices use the linked verified account. Document reminders key each delivery by document, expiry date, branch and user. The daily job locks each eligible document before checking for a previous delivery. Retry the failed queue job to reuse its delivery record. A changed deadline creates a separate reminder.
+
+Confirmed Moodle enrollment writes record the delivered course ID in `enrollments.learning_course_id` and fee suspension in `learning_suspended`. Null means the new confirmation has not been recorded. A price change does not redirect a previously confirmed course. Review historical mappings and replay approved enrollments before enabling course links.

@@ -178,6 +178,7 @@ final class ApplicationConversionTest extends TestCase
         $invoice = Invoice::query()->sole();
         $this->assertCount(3, $invoice->installments);
         $this->travel(1)->year();
+        $this->assertTrue($finance->lateForLearning($enrollment));
         $this->assertSame(1, app(OfficeSummary::class)->forUser($collector)['late_fees']);
         $this->travelBack();
         Livewire::test(ListInvoices::class)
@@ -193,6 +194,7 @@ final class ApplicationConversionTest extends TestCase
         $this->actingAs($collector);
         $payment = $finance->recordPayment($invoice, 800_000, PaymentMethod::Cash, $collector, reference: 'BALANCE');
         $this->assertTrue($finance->clearedForCertificate($enrollment));
+        $this->assertFalse($finance->lateForLearning($enrollment));
         $this->assertSame(0, app(OfficeSummary::class)->forUser($collector)['late_fees']);
         $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()->assertSee(__('student_account.settled'));
         $this->actingAs($collector);

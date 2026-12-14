@@ -15,6 +15,7 @@ use App\Modules\Admissions\Http\Controllers\ApplicationDocumentDownloadControlle
 use App\Modules\Admissions\Http\Controllers\SendEmailVerificationController;
 use App\Modules\Admissions\Http\Controllers\VerifyEmailController;
 use App\Modules\Finance\Http\Controllers\ReceiptDownloadController;
+use App\Modules\Learning\Http\Controllers\LaunchCourseController;
 use App\Modules\Learning\Http\Controllers\LearningController;
 use App\Modules\Platform\Http\Controllers\AuditLogController;
 use App\Modules\Platform\Http\Controllers\EnquiryController;
@@ -65,6 +66,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/apply/logout', [ApplicantSessionController::class, 'destroy'])->name('applicant.logout');
 
     // SECURITY.md §1: the application form is only reachable once email is verified.
+    Route::get('/apply/courses/{enrollment}', LaunchCourseController::class)
+        ->whereNumber('enrollment')->middleware(['verified', SetBranchContext::class, 'throttle:30,1'])->name('applicant.learning');
     Route::get('/apply/status', ApplicantStatusController::class)
         ->middleware(['verified', SetBranchContext::class])
         ->name('applicant.status');

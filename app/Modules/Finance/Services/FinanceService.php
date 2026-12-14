@@ -27,6 +27,7 @@ use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\SequenceAllocator;
+use App\Modules\Platform\Services\Settings;
 use App\Modules\Students\Models\Student;
 use App\Support\Money;
 use Carbon\CarbonInterface;
@@ -865,6 +866,18 @@ final class FinanceService
         }
 
         return $total;
+    }
+
+    /** Only unpaid installments beyond the local grace period suspend an existing course. */
+    public function lateForLearning(Enrollment $entry): bool
+    {
+        $grace = app(Settings::class)->feeGraceDaysFor($entry->branch_id);
+        $cutoff = today($entry->branch->timezone)->subDays($grace)->toDateString();
+
+        return Installment::query()->whereHas('invoice', fn ($q) => $q
+            ->where('branch_id', $entry->branch_id)->where('enrollment_id', $entry->id)
+            ->where('status', InvoiceStatus::Issued))
+            ->whereColumn('paid_paisa', '<', 'amount_paisa')->where('due_date', '<', $cutoff)->exists();
     }
 
     /** Called inside the certificate transaction. An unbilled course is not evidence of payment. */

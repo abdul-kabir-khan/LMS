@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
+use App\Modules\Platform\Http\Controllers\InstituteReportController;
+use App\Modules\Platform\Services\InstituteReport;
 use Filament\Navigation\NavigationItem;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\Widgets\AccountWidget;
+use Illuminate\Support\Facades\Route;
 
 class AdminPanelProvider extends StaffPanelProvider
 {
@@ -61,7 +64,22 @@ class AdminPanelProvider extends StaffPanelProvider
             ->pages([
                 Dashboard::class,
             ])
+            ->authenticatedRoutes(function (Panel $panel): void {
+                Route::middleware([
+                    $panel->getEmailVerifiedMiddleware(),
+                    ...($panel->isMultiFactorAuthenticationRequired() ? [$panel->getMultiFactorAuthenticationRequiredMiddleware()] : []),
+                    'can:reporting.report.view',
+                ])->group(function (): void {
+                    Route::get('/reports', [InstituteReportController::class, 'index'])->name('reports');
+                    Route::get('/reports/download/{format}', [InstituteReportController::class, 'download'])
+                        ->whereIn('format', ['csv', 'xlsx'])->middleware(['signed', 'throttle:15,1'])->name('reports.download');
+                });
+            })
             ->navigationItems([
+                NavigationItem::make(fn (): string => __('reports.title'))
+                    ->group('Institute')->icon('heroicon-o-chart-bar')
+                    ->visible(fn (): bool => auth()->check() && InstituteReport::available(auth()->user()) !== [])
+                    ->url(fn (): string => route('filament.admin.reports')),
                 NavigationItem::make(fn (): string => __('attendance.title'))
                     ->group('Academics')->icon('heroicon-o-calendar-days')
                     ->visible(fn (): bool => auth()->user()?->can('academics.attendance.mark') === true)

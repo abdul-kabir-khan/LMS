@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /** Maps a Moodle user (by idnumber) to an IMS Student.
- * The `idnumber` on the Moodle user record is set to `ims-{student_no}`.
+ * The `idnumber` on the Moodle user record is set to `ims-student-{student_id}`.
  * This table tracks the reverse lookup: Moodle user id → IMS student.
  *
  * @property int $id
@@ -71,7 +71,9 @@ final class LrnUserMapping extends Model
             ]);
         }
 
-        // A remapped student is pending again: the new pairing is not synced.
+        if ($mapping->ims_student_id !== $imsStudentId || $mapping->moodle_user_id !== $moodleUserId) {
+            throw new \LogicException('A linked Moodle identity cannot be reassigned automatically.');
+        }
         $mapping->forceFill([
             'moodle_user_id' => $moodleUserId,
             'ims_student_id' => $imsStudentId,

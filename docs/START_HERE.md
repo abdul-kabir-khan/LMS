@@ -49,6 +49,20 @@ Open the [staff dashboard](http://localhost:8082/admin). Your account permission
 - Select **Documents expiring within 30 days** to see affected students. Open each student’s documents for the expiry date. Students see their own dates in **My status**. The daily check queues one reminder per document, expiry date and verified account, including documents due today. A changed expiry date becomes eligible when it enters the window.
 - The overdue total counts distinct issued invoices with an unpaid installment beyond the branch grace period. One invoice with multiple late installments counts once.
 
+## Download a report
+
+Sign in as staff and choose **Institute → Institute reports**. Select a branch, course, date range and optionally a batch. Choose **Show report** after changing the filters. Admissions counts the current stage of applications opened during those dates. Enrollments lists students by enrollment date. Attendance uses held sessions in that period. Learning progress uses the most recent available Moodle reading in the period.
+
+Staff with export permission can download CSV or Excel. Refresh the page after ten minutes for fresh links. Treat these files as private student records.
+
+## Practice courses
+
+**Start Moodle Practice.cmd** opens the separate [practice site](http://localhost:8093). Use **admin** and the value in the local [practice password file](../.tools/moodle-build/admin-key). Keep that file private. This site uses sample courses. It has no live student credentials, payment connection or automatic sign-in from LMS2.
+
+## Backups
+
+On a normal launch, **Start LMS2.cmd** checks whether a verified local backup exists for the UTC day. **Backup LMS2.cmd** creates another copy on demand. Look for the verified folder inside **LMS2 Backups** in your Windows user folder. The recovery key is in **.lms2/recovery.key** in your Windows user folder. Keep a separate secure copy of that key away from the backup. See the [recovery instructions](LOCAL_RECOVERY.md) before moving data to another computer. The practice site has separate storage.
+
 ## Install the portal
 
 In a supported browser, open [My status](http://localhost:8082/apply/status) and use the browser's install option. The shortcut opens the student account. Offline mode shows a connection reminder. Reconnect to submit work or view records.

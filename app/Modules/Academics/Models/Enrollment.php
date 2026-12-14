@@ -62,6 +62,8 @@ class Enrollment extends Model
     protected function casts(): array
     {
         return [
+            'learning_course_id' => 'integer',
+            'learning_suspended' => 'boolean',
             'enrolled_at' => 'date',
             'fee_paisa' => 'integer',
             'status' => EnrollmentStatus::class,

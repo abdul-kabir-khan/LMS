@@ -184,7 +184,7 @@ jobs:
           DB_PASSWORD: secret
 
       - name: Academic workflows against Postgres
-        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='AcademicResultsTest|AttendanceRegisterTest|OfficeOverviewTest' --fail-on-skipped
+        run: ./vendor/bin/phpunit -c phpunit.pgsql.xml --filter='AcademicResultsTest|AttendanceRegisterTest|OfficeOverviewTest|InstituteReportTest' --fail-on-skipped
         env:
           DB_HOST: 127.0.0.1
           DB_PORT: 5432
@@ -277,6 +277,7 @@ jobs:
 
       - run: npm ci --ignore-scripts
       - run: npm run build
+      - run: node --test tests/backup.test.mjs
 
   security:
     name: Dependency audit

@@ -102,7 +102,8 @@ Only these functions may be called. Adding one requires a documentation update a
 | Look up user | `core_user_get_users_by_field` |
 | List courses | `core_course_get_courses` |
 | Create course | `core_course_create_courses` |
-| Enroll users | `enrol_manual_enrol_users` |
+| Enroll, suspend or restore access | `enrol_manual_enrol_users` |
+| Withdraw manual enrollment | `enrol_manual_unenrol_users` |
 | List enrolments | `core_enrol_get_enrolled_users` |
 | Course completion status | `core_completion_get_course_completion_status` |
 | Activity completion | `core_completion_get_activities_completion_status` |
@@ -113,10 +114,10 @@ Only these functions may be called. Adding one requires a documentation update a
 
 | IMS field | Moodle field | Rule |
 |---|---|---|
-| `users.email` | `users.email` | Unique; also `idnumber` = `ims-{student_no}` |
+| `students.email` | `email` | Contact address only. Recovery requires an exact match on both username and idnumber. |
 | `users.first_name` | `firstname` | |
 | `users.last_name` | `lastname` | |
-| `users.username` | `username` | Deterministic: `ims-{student_no}`, lowercased — never derived from email (email changes). The student number stands in for the user UUID, which no record carries yet |
+| `students.id` | `username`, `idnumber` | `ims-student-{id}` remains stable across branch moves. Review existing mappings before enabling sync on a legacy site. |
 | `branches.code` | course `category` | One Moodle category per branch |
 | `courses.code` | `courses.shortname` | `{branch_code}-{course_code}` — must be unique |
 | `courses.name` | `courses.fullname` | |
@@ -247,3 +248,9 @@ All channels implement one `Notifiable` contract with `send(Message) → Deliver
 - Moodle contract documented here; the integration module keeps a fixture per WS function response shape.
 - Contract tests run against a **staging Moodle**, never production.
 - Failure injection test: Moodle unavailable, Moodle returns an error payload, Moodle times out, duplicate webhook, invalid signature. Each must have a passing automated test.
+
+## Learning access and reports
+
+`GET /apply/courses/{enrollment}` checks the verified owner, branch, student status, confirmed account and course, and overdue installments. It redirects to the HTTPS Moodle portal only when configured. A course redirect alone does not provide OIDC. Every 15 minutes configured workers compare confirmed courses with the branch grace period. An unpaid installment is late after its due date plus the branch grace period. A payment or approved refund changes the next reconciliation. This policy assumes that finance has issued an invoice. An unbilled enrollment has no overdue installment. Certificate clearance remains stricter.
+
+`GET /admin/reports` provides current admissions stages, enrollments, held-class attendance and Moodle engagement. Export links bind the filters, staff account and format for ten minutes. The download checks current permissions and records the event without names or marks.

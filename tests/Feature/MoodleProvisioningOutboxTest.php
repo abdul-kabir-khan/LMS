@@ -86,11 +86,11 @@ final class MoodleProvisioningOutboxTest extends TestCase
             /** @var array<string, mixed> $user */
             $user = $request['users'][0] ?? [];
 
-            return $user['username'] === strtolower('ims-'.$student->student_no)
+            return $user['username'] === 'ims-student-'.$student->id
                 && $user['email'] === $student->email
                 && $user['firstname'] === $student->first_name
                 && $user['lastname'] === $student->last_name
-                && $user['idnumber'] === 'ims-'.$student->student_no
+                && $user['idnumber'] === 'ims-student-'.$student->id
                 && $user['auth'] === 'oidc'
                 && ! array_key_exists('password', $user);
         });
@@ -179,6 +179,20 @@ final class MoodleProvisioningOutboxTest extends TestCase
         $this->assertNotNull($mapping, 'the account that already existed is adopted');
         $this->assertSame(99, $mapping->moodle_user_id);
         $this->assertSame('succeeded', Outbox::query()->where('entity_type', 'user_mapping')->sole()->state);
+    }
+
+    public function test_an_unconfirmed_identity_cannot_be_adopted_or_reassigned(): void
+    {
+        [$student] = $this->mappedBatch();
+        Http::fake(['*' => Http::response([['id' => 99, 'email' => $student->email]])]);
+        app(LearningService::class)->provisionStudent($student);
+        (new ProcessOutboxJob)->handle();
+        Http::assertSent(fn (Request $request) => $request['field'] === 'idnumber' && $request['values'][0] === 'ims-student-'.$student->id);
+        $this->assertNull(LrnUserMapping::byImsStudentId($student->id));
+        $this->assertSame('retrying', Outbox::where('entity_type', 'user_mapping')->sole()->state);
+        LrnUserMapping::recordForStudent($student->id, 99, $student->branch_id);
+        $this->expectException(\LogicException::class);
+        LrnUserMapping::recordForStudent($student->id + 1, 99, $student->branch_id);
     }
 
     public function test_a_withdrawn_student_is_suspended_in_moodle(): void
@@ -522,15 +536,15 @@ final class MoodleProvisioningOutboxTest extends TestCase
     }
 
     /** A Moodle that answers each allowlisted function the handler uses.
-     * existingUserId is what the email lookup finds: null means Moodle has no
-     * account for that address, so a create is expected.
+     * existingUserId is what the stable ID lookup finds: null means Moodle has no
+     * account for that identifier, so a create is expected.
      */
     private function fakeMoodle(int $createdUserId = 77, ?int $existingUserId = null): void
     {
         Http::fake(function (Request $request) use ($createdUserId, $existingUserId) {
             return match ($request['wsfunction'] ?? '') {
                 'core_user_get_users_by_field' => Http::response(
-                    $existingUserId === null ? [] : [['id' => $existingUserId]],
+                    $existingUserId === null ? [] : [['id' => $existingUserId, 'idnumber' => $request['values'][0], 'username' => $request['values'][0]]],
                     200,
                 ),
                 'core_user_create_users' => Http::response([['id' => $createdUserId]], 200),

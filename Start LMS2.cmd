@@ -15,6 +15,15 @@ if errorlevel 1 goto failed
 echo LMS2 is running at http://localhost:8082
 echo Staff portal: http://localhost:8082/admin
 echo Local test mail: http://localhost:8026
+if /i not "%~1"=="--check" (
+    where node >nul 2>&1
+    if errorlevel 1 (
+        echo Automatic backup skipped. Node.js is unavailable.
+    ) else (
+        node bin/backup.mjs daily
+        if errorlevel 1 echo Backup failed. The institute is still running. Check Backup LMS2.cmd.
+    )
+)
 if /i not "%~1"=="--check" start "" "http://localhost:8082"
 exit /b 0
 :failed

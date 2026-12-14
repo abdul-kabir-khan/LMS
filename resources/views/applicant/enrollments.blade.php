@@ -15,6 +15,18 @@
                 </p>
             </div>
             @include('applicant.attendance', ['overview' => $attendance[$enrollment->id]])
+            @if ($snapshots->has($enrollment->id) || in_array($enrollment->id, $availableCourses, true))
+                <section class="space-y-2 border-t border-slate-200 p-5 text-sm">
+                    <h4 class="font-semibold">{{ __('reports.progress') }}</h4>
+                    @if ($reading = $snapshots->get($enrollment->id))
+                        <p>{{ __('reports.completion') }} {{ $reading->completion_percent === null ? '—' : $reading->completion_percent.'%' }} · {{ $reading->captured_at->format('d M Y') }}</p>
+                        <p>{{ __('reports.last_access') }} {{ $reading->last_access_at?->copy()->setTimezone($timezone)->format('d M Y H:i') ?? '—' }}</p>
+                    @endif
+                    @if (in_array($enrollment->id, $availableCourses, true))
+                        <a class="inline-flex min-h-11 items-center font-semibold text-emerald-800 underline" href="{{ route('applicant.learning', $enrollment) }}">{{ __('reports.open') }}</a>
+                    @endif
+                </section>
+            @endif
             @include('applicant.results')
             @forelse ($invoices->get($enrollment->id, []) as $invoice)
                 @php($balance = $invoice->outstanding())

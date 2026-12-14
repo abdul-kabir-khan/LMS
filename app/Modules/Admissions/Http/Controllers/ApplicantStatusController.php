@@ -10,6 +10,7 @@ use App\Modules\Admissions\Models\Application;
 use App\Modules\Finance\Enums\InvoiceStatus;
 use App\Modules\Finance\Enums\RefundStatus;
 use App\Modules\Finance\Models\Invoice;
+use App\Modules\Learning\Services\LearningService;
 use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Students\Models\Student;
 use App\Modules\Students\Services\DocumentReminders;
@@ -84,7 +85,13 @@ class ApplicantStatusController
             ->get()
             ->groupBy('enrollment_id');
 
+        $learning = app(LearningService::class);
+        $available = $student?->enrollments->filter(fn ($entry) => $learning->courseUrl($entry) !== null)->modelKeys() ?? [];
+        $snapshots = $learning->latestSnapshots($student?->enrollments->modelKeys() ?? []);
+
         return view('applicant.status', [
+            'availableCourses' => $available,
+            'snapshots' => $snapshots,
             'expiring' => $student?->branch?->is_active
                 ? app(DocumentReminders::class)->due($student->branch)->where('student_id', $student->id)->orderBy('expires_at')->get()
                 : collect(),
