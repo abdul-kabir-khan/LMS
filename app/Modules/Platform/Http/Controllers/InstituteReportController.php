@@ -32,6 +32,11 @@ final class InstituteReportController
         if ($filters['type'] === 'admissions') {
             return view('platform.reports', $filters + ['exports' => $exports, 'stages' => $this->report->stages($filters)]);
         }
+        if ($filters['type'] === 'finance') {
+            return view('platform.reports', $filters + [
+                'exports' => $exports, 'headers' => $this->report->headers('finance'), 'rows' => $this->report->finance($filters),
+            ]);
+        }
         $page = $this->report->enrollments($filters)->paginate(25)->withQueryString();
 
         return view('platform.reports', $filters + [
@@ -60,6 +65,11 @@ final class InstituteReportController
                     $write([__('reports.stage'), __('reports.count')]);
                     foreach ($this->report->stages($filters) as $stage => $count) {
                         $write([$stage, $count]);
+                    }
+                } elseif ($filters['type'] === 'finance') {
+                    $write($this->report->headers('finance'));
+                    foreach ($this->report->finance($filters) as $row) {
+                        $write($row);
                     }
                 } else {
                     $write($this->report->headers($filters['type']));

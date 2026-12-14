@@ -44,7 +44,7 @@
     <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
         <div class="flex flex-wrap justify-between gap-3">
             <div>
-                <h2 class="text-xl font-bold">{{ __('reports.'.$type) }} · {{ $type==='admissions' ? array_sum($stages) : $page->total() }}</h2>
+                <h2 class="text-xl font-bold">{{ __('reports.'.$type) }} @if ($type !== 'finance') · {{ $type==='admissions' ? array_sum($stages) : $page->total() }} @endif</h2>
                 <p class="mt-1 text-sm text-slate-600">{{ $branch->name }} · {{ $from }} – {{ $to }}</p>
             </div>
             @if ($exports)
@@ -84,7 +84,7 @@
                     </tbody>
                 </table>
             </div>
-            {{ $page->links() }}
+            @isset($page){{ $page->links() }}@endisset
         @endif
     </section>
 </div>

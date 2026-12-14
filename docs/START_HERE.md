@@ -51,7 +51,7 @@ Open the [staff dashboard](http://localhost:8082/admin). Your account permission
 
 ## Download a report
 
-Sign in as staff and choose **Institute → Institute reports**. Select a branch, course, date range and optionally a batch. Choose **Show report** after changing the filters. Admissions counts the current stage of applications opened during those dates. Enrollments lists students by enrollment date. Attendance uses held sessions in that period. Learning progress uses the most recent available Moodle reading in the period.
+Sign in as staff and choose **Institute → Institute reports**. Select a branch, course, date range and optionally a batch. Choose **Show report** after changing the filters. Admissions counts the current stage of applications opened during those dates. Enrollments lists students by enrollment date. Attendance uses held sessions in that period. Learning progress uses the most recent available Moodle reading in the period. Finance summary exports the branch ledger totals in paisa. Divide by 100 for rupees.
 
 Staff with export permission can download CSV or Excel. Refresh the page after ten minutes for fresh links. Treat these files as private student records.
 

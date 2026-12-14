@@ -12,6 +12,7 @@ use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Services\StudentAttendance;
 use App\Modules\Admissions\Enums\ApplicationStatus;
 use App\Modules\Admissions\Models\Application;
+use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Learning\Models\LrnProgressSnapshot;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
@@ -40,6 +41,10 @@ final class InstituteReport
                 $types[] = 'attendance';
                 $types[] = 'progress';
             }
+        }
+
+        if ($actor->can('finance.report.view')) {
+            $types[] = 'finance';
         }
 
         return $types;
@@ -73,8 +78,8 @@ final class InstituteReport
         $from = $data['from'] ?? $today->copy()->startOfMonth()->toDateString();
         $to = $data['to'] ?? $today->toDateString();
         abort_if($from > $to, 422);
-        $course = (int) ($data['course'] ?? 0);
-        $batch = $type === 'admissions' ? 0 : (int) ($data['batch'] ?? 0);
+        $course = $type === 'finance' ? 0 : (int) ($data['course'] ?? 0);
+        $batch = in_array($type, ['admissions', 'finance'], true) ? 0 : (int) ($data['batch'] ?? 0);
         abort_if($course && ! $courses->find($course), 404);
         abort_if($batch && ! $batches->find($batch), 404);
         $params = array_filter(['branch' => $branch->id, 'type' => $type, 'from' => $from, 'to' => $to, 'course' => $course, 'batch' => $batch]);
@@ -121,9 +126,32 @@ final class InstituteReport
             ->with(['batch.course', 'batch.instructor', 'student'])->orderBy('id');
     }
 
+    /**
+     * @param  array<string,mixed>  $filters
+     * @return list<list<string|int>>
+     */
+    public function finance(array $filters): array
+    {
+        $report = app(FinanceService::class)->ledgerReport(
+            Carbon::parse($filters['from']), Carbon::parse($filters['to']), $filters['branch']->id,
+        );
+        $rows = [];
+        foreach (['collections', 'refunds', 'net_revenue'] as $label) {
+            $rows[] = [__('reports.'.$label), '', '', $report[$label]];
+        }
+        foreach ($report['accounts'] as $name => $totals) {
+            $rows[] = [$name, $totals['debit'], $totals['credit'], ''];
+        }
+
+        return $rows;
+    }
+
     /** @return list<string> */
     public function headers(string $type): array
     {
+        if ($type === 'finance') {
+            return [__('reports.account'), __('reports.debit'), __('reports.credit'), __('reports.amount')];
+        }
         $extra = match ($type) {
             'attendance' => ['instructor', 'attended', 'counted', 'percent'],
             'progress' => ['captured', 'completion', 'last_access'],

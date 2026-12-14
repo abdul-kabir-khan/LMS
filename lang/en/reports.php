@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 return [
+    'finance' => 'Finance summary', 'account' => 'Account or total', 'debit' => 'Debit (paisa)', 'credit' => 'Credit (paisa)',
+    'amount' => 'Total (paisa)', 'collections' => 'Collections', 'refunds' => 'Refunds', 'net_revenue' => 'Net collections',
+    'help_finance' => 'Branch totals for the selected accounting dates. Course and batch filters do not apply. All amounts are in paisa. Divide by 100 for rupees.',
     'open' => 'Open Moodle course',
     'title' => 'Institute reports', 'admin' => 'Staff dashboard', 'admissions' => 'Admissions by stage', 'enrollments' => 'Enrollments',
     'progress' => 'Learning progress', 'attendance' => 'Attendance', 'batch' => 'Batch', 'course' => 'Course', 'branch' => 'Branch', 'from' => 'From', 'to' => 'Through',

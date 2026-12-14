@@ -10,12 +10,12 @@ Next verify the complete flow with institute staff using sample data, complete t
 
 1. **Institute acceptance** · Confirm attendance and grading defaults, certificate layout, reviewer policy and invoice timing. Time a complete mobile register and review correction, refund and reissue examples with sample data.
 2. **Integration checks** · Complete the F and L scenarios below with sandbox accounts, including checkout reconciliation and revocation of Moodle access. Keep production providers disabled pending those checks.
-3. **Portal and office work** · Complete finance exports, delivery recovery for all message types, the accessibility review and the device matrix. Only a static connection reminder is available offline.
+3. **Portal and office work** · Complete delivery recovery for all message types, the accessibility review and the device matrix. Only a static connection reminder is available offline.
 4. **Release checks** · Complete H1–H5 below. Rehearse full off-device recovery including Moodle, measure performance, review retention and permissions, validate monitoring, train staff and obtain pilot approval. No public deployment or real student data before acceptance.
 
 ### Additional local work
 
-The staff panel now includes filtered admissions, enrollment, attendance and learning reports with signed downloads. The Windows backup utility restored the sample database in an isolated container and checked its private file. Production backup storage and recovery sign-off remain open. See [local recovery](LOCAL_RECOVERY.md). Moodle and payment-provider acceptance remain separate launch gates.
+The staff panel now includes filtered admissions, enrollment, finance, attendance and learning reports with signed downloads. The Windows backup utility restored the sample database in an isolated container and checked its private file. Production backup storage and recovery sign-off remain open. See [local recovery](LOCAL_RECOVERY.md). Moodle and payment-provider acceptance remain separate launch gates.
 
 ### 14 December verification
 

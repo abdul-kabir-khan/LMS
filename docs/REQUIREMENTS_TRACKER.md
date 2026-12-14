@@ -4,6 +4,8 @@
 
 | Requirement | Evidence and remaining work |
 |---|---|
+| FR-RPT-01/02/03/04/06/11 | InstituteReportTest covers filtered staff reports, cross-branch denial, permission checks, formula-safe exports, signed download expiry and missing progress. ApplicationConversionTest compares the finance export to a payment and refund. |
+| FR-LMS-02/04/05/08 | EnrollmentMoodleSyncTest covers withdrawal races and reinstatement. LearningPortalTest checks current ownership, confirmed access, suspension and reading order. Live Moodle identity and payment synchronization still need acceptance. |
 | FR-WEB-01/02/03/05 | PublicCatalogTest and AdmissionsEnquiryTest cover the new site pages, filters and enquiry handling. Confirm the institute's real course copy, staff details and mailbox before launch. |
 | FR-STU-04 | OfficeOverviewTest checks the 30-day document list, role and branch boundaries, verified accounts and duplicate reminders. |
 | FR-ADM-10 | StudentImportTest covers importing existing students. Preview and intake of walk-in applications remain separate work. |

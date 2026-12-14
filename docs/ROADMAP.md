@@ -1,5 +1,7 @@
 # Development Roadmap
 
+The local practice site and recovery utility are documented in [Local recovery](LOCAL_RECOVERY.md). [Institute reports](START_HERE.md#download-a-report) includes downloadable admissions, enrollment, finance, attendance and learning results. Live access still requires provider setup and acceptance.
+
 **14 December 2026 review** · This is the historical phase checklist. See the [completion plan](COMPLETION_PLAN.md) for evidence, remaining work and revised effort, and the [requirements tracker](REQUIREMENTS_TRACKER.md) for sign-off. Checkboxes alone do not establish readiness of the current build.
 
 Estimates assume one experienced full-stack developer with AI assistance, part-time design support, and an available institute stakeholder for decisions. Durations are working weeks, not calendar promises.

@@ -82,9 +82,14 @@ final class InstituteReportTest extends TestCase
         $this->assertSame(2, array_sum($result->viewData('stages')));
         $this->assertSame([], $result->viewData('exports'));
         $this->get('/admin/reports?type=attendance')->assertForbidden();
+        $this->get('/admin/reports?type=finance')->assertForbidden();
         $accountant = User::factory()->create(['branch_id' => $this->entry->branch_id])->assignRole('accountant');
         $this->actingAs($accountant)->get($url)->assertForbidden();
         $this->get('/admin/reports?type=progress')->assertForbidden();
+        $response = $this->get('/admin/reports?type=finance')->assertOk()->assertSee(__('reports.net_revenue'));
+        $csv = $this->get($response->viewData('exports')['csv'])->assertOk()->streamedContent();
+        $this->assertStringContainsString('Net collections', $csv);
+        $this->assertStringNotContainsString($this->entry->student->student_no, $csv);
     }
 
     public function test_attendance_and_latest_snapshot_do_not_conflate_missing_data_and_zero(): void

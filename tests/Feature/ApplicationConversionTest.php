@@ -201,6 +201,14 @@ final class ApplicationConversionTest extends TestCase
         $refund = $finance->requestRefund($payment, 100_000, 'Correction', $collector);
         $this->actingAs($approver);
         $approved = $finance->approveRefund($refund, $approver);
+        $report = $this->get(route('filament.admin.reports', [
+            'type' => 'finance', 'from' => today()->subDay()->toDateString(), 'to' => today()->addDay()->toDateString(),
+        ]))->assertOk();
+        $rows = $report->viewData('rows');
+        $this->assertSame([1_200_000, 100_000, 1_100_000], array_column(array_slice($rows, 0, 3), 3));
+        $csv = $this->get($report->viewData('exports')['csv'])->assertOk()->streamedContent();
+        $this->assertStringContainsString('1100000', $csv);
+        $this->assertStringNotContainsString($enrollment->student->student_no, $csv);
         $this->assertFalse($finance->clearedForCertificate($enrollment));
         Livewire::test(ListInvoices::class)
             ->callAction(TestAction::make('issueReceipt')->table($invoice))
