@@ -229,7 +229,8 @@ Requirements for all inbound webhooks:
 - CSRF exempt, but signature-verified before any parsing side effect.
 - Body size limit 64 KB.
 - Raw payload stored for replay/debugging (PII-minimised).
-- Processing is asynchronous; respond `200` quickly to stop gateway retries.
+- The endpoint returns `202` for newly accepted payments and `200` for duplicates or ignored callbacks. The worker checks the configured provider, successful status and original event and transaction identifiers before applying the payment. A transaction can be reused only for the same invoice, amount and method.
+- Every five minutes `finance:recover-payments` checks up to 100 verified confirmations left in `received` for at least ten minutes. Each atomic claim allows ten minutes for processing. After three recovery attempts and one more waiting period the command logs a warning and exits nonzero. Review the provider settlement, invoice, payment, ledger, receipt and failed jobs before intervening. Never enter a second manual payment to clear a warning. Use `php artisan finance:recover-payments --dry-run` to inspect counts without changing records. Ignored, invalid, processed and failed events are excluded.
 - Never trust `status` or `amount` in a browser redirect (return URL) — only the signed webhook counts.
 
 ## 7. Outbound Notifications

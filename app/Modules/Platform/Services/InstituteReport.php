@@ -45,6 +45,7 @@ final class InstituteReport
 
         if ($actor->can('finance.report.view')) {
             $types[] = 'finance';
+            $types[] = 'aging';
         }
 
         return $types;
@@ -75,6 +76,9 @@ final class InstituteReport
             ->whereIn('course_id', $courses->modelKeys())->orderBy('code')->get();
         $today = today($branch->timezone);
         $type = $data['type'] ?? $types[0];
+        if ($type === 'aging') {
+            $data['from'] = $data['to'] = $today->toDateString();
+        }
         $from = $data['from'] ?? $today->copy()->startOfMonth()->toDateString();
         $to = $data['to'] ?? $today->toDateString();
         abort_if($from > $to, 422);
@@ -132,6 +136,22 @@ final class InstituteReport
      */
     public function finance(array $filters): array
     {
+        if ($filters['type'] === 'aging') {
+            $aging = app(FinanceService::class)->outstandingReport(
+                $filters['branch']->id, today($filters['branch']->timezone), $filters['course'] ?: null, $filters['batch'] ?: null,
+            );
+            $rows = [];
+            foreach ($aging['buckets'] as $bucket => $data) {
+                $rows[] = [__('reports.bucket_'.$bucket), $data['count'], $data['amount_paisa']];
+            }
+            $rows[] = [__('reports.outstanding'), $aging['total']['count'], $aging['total']['amount_paisa']];
+            $rows[] = [__('reports.ledger_balance'), '', $aging['ledger_balance']];
+            $rows[] = [__('reports.difference'), '', $aging['total']['amount_paisa'] - $aging['ledger_balance']];
+            $rows[] = [__('reports.mismatches'), $aging['mismatches'], ''];
+
+            return $rows;
+        }
+
         $report = app(FinanceService::class)->ledgerReport(
             Carbon::parse($filters['from']), Carbon::parse($filters['to']), $filters['branch']->id,
         );
@@ -149,6 +169,9 @@ final class InstituteReport
     /** @return list<string> */
     public function headers(string $type): array
     {
+        if ($type === 'aging') {
+            return [__('reports.lateness'), __('reports.items'), __('reports.amount')];
+        }
         if ($type === 'finance') {
             return [__('reports.account'), __('reports.debit'), __('reports.credit'), __('reports.amount')];
         }

@@ -8,7 +8,7 @@
     <form class="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-2 lg:grid-cols-3" action="{{ route('filament.admin.reports') }}" method="get">
         @php($field = 'mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3')
         <label class="min-w-0">{{ __('reports.type') }}
-            <select name="type" class="{{ $field }}">
+            <select name="type" class="{{ $field }}" onchange="this.form.requestSubmit()">
                 @foreach ($types as $option)
                     <option value="{{ $option }}" @selected($type===$option)>{{ __('reports.'.$option) }}</option>
                 @endforeach
@@ -37,15 +37,17 @@
                 @endforeach
             </select>
         </label>
+        @if ($type !== 'aging')
         <label class="min-w-0">{{ __('reports.from') }}<input class="{{ $field }}" required type="date" name="from" value="{{ $from }}"></label>
         <label class="min-w-0">{{ __('reports.to') }}<input class="{{ $field }}" required type="date" name="to" value="{{ $to }}"></label>
+        @endif
         <button class="min-h-11 rounded-lg bg-emerald-800 px-5 font-semibold text-white">{{ __('reports.show') }}</button>
     </form>
     <section class="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
         <div class="flex flex-wrap justify-between gap-3">
             <div>
-                <h2 class="text-xl font-bold">{{ __('reports.'.$type) }} @if ($type !== 'finance') · {{ $type==='admissions' ? array_sum($stages) : $page->total() }} @endif</h2>
-                <p class="mt-1 text-sm text-slate-600">{{ $branch->name }} · {{ $from }} – {{ $to }}</p>
+                <h2 class="text-xl font-bold">{{ __('reports.'.$type) }} @if (!in_array($type, ['finance','aging'], true)) · {{ $type==='admissions' ? array_sum($stages) : $page->total() }} @endif</h2>
+                <p class="mt-1 text-sm text-slate-600">{{ $branch->name }} · {{ $type === 'aging' ? __('reports.today', ['date' => $to]) : $from.' – '.$to }}</p>
             </div>
             @if ($exports)
                 <div>
@@ -71,6 +73,28 @@
                     </div>
                 @endforeach
             </dl>
+        @elseif ($type === 'aging')
+            @if (end($rows)[1] > 0)
+                <p role="alert" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{{ __('reports.review') }}</p>
+            @endif
+            <table class="w-full text-start text-sm">
+                <thead class="bg-slate-50">
+                    <tr>
+                        <th class="py-3 text-start" scope="col">{{ $headers[0] }}</th>
+                        <th class="px-2 text-end" scope="col">{{ $headers[1] }}</th>
+                        <th class="text-end" scope="col">{{ __('reports.rupees') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach ($rows as [$label, $count, $amount])
+                    <tr class="border-t border-slate-200 {{ $loop->index === 5 ? 'bg-emerald-50 font-bold text-emerald-900' : '' }}">
+                        <th class="py-3 text-start font-medium" scope="row">{{ $label }}</th>
+                        <td class="px-2 text-end tabular-nums">{{ $count }}</td>
+                        <td class="text-end tabular-nums">{{ $amount === '' ? '' : trim(\App\Support\Money::fromPaisa($amount)->format('')) }}</td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
         @else
             <div tabindex="0" role="region" aria-label="{{ __('reports.'.$type) }}" class="overflow-x-auto">
                 <table class="w-full text-start text-sm">

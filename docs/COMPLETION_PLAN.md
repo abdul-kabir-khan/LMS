@@ -6,6 +6,24 @@ The Windows installation has eight healthy services. The student account now sho
 
 The local Moodle practice site has a learner and instructor in two courses. Browser checks confirmed both exercises, separate editing rights and recorded views. Suspending the Web course preserved access to the IT course, and restoring Web access preserved progress. The practice site uses its own passwords. Next verify the complete flow with institute staff using sample data, provision a learner through the institute integration and demonstrate restricted access and revocation with single sign-on. Test Safepay in its sandbox before enabling real payments. The teaching register, QR check-in, gradebook, published cards, eligibility checks, serial verification and academic notices are connected. See [staff instructions](START_HERE.md#try-exams-and-certificates).
 
+### Phase status on 14 December 2026
+
+“Core complete” means the local workflow is implemented. Production approval requires a separate pilot and launch review. The historical checklists below describe the original baseline.
+
+| Phase | Current status | What works and what remains |
+|---|---|---|
+| 0 · Discovery and architecture | Complete | Requirements, architecture and ownership decisions recorded. |
+| 1 · Engineering foundation | Core complete | Login, permissions, branch isolation, audit, health checks, Docker and automated tests. Confirm staff MFA enforcement, monitoring and deployment controls on staging. |
+| 2 · Catalog and students | Core complete | Courses, fees, batches, timetables, students, guardians, documents and search. Verify imported institute records before launch. |
+| 2.1 · Catalog safeguards | Core complete | Cross-branch denial, scheduling conflicts, branch settings and guarded transfers. |
+| 3 · Admissions | Core complete | Application through offer, acceptance and enrollment works locally. Walk-in intake, import preview and staff acceptance remain. |
+| 4 · Finance | In progress | Invoices, installments, offline payments, receipts, refunds, ledger reconciliation, signed reports, live aging and stalled payment recovery are available. Finish student checkout, verify Safepay settlement and agree discount and invoice policies. |
+| 5 · Moodle | In progress | Test courses, provisioning and sync code, progress import and course access checks. Verify service credentials, end-to-end enrollment, single sign-on, withdrawal and outage recovery on staging. |
+| 6 · Academics | Implemented, awaiting acceptance | Attendance, QR, marks, results and verifiable certificates. Time a phone register with staff and confirm academic rules and templates. |
+| 7 · Portals and notifications | In progress | Student, instructor and office views, exports and installable portal. Finish delivery recovery, accessibility and role-by-role phone testing. Guardian messaging needs a provider decision. |
+| 8 · Launch preparation | In progress | Local encrypted backups and a restore rehearsal succeeded. Off-device and Moodle recovery, monitoring, performance, security review, training and signed pilot remain. |
+| 9 · Post-launch | Planned | Prioritize guardian access, analytics and accounting integration after the pilot. |
+
 ### Work remaining after this build
 
 1. **Institute acceptance** · Confirm attendance and grading defaults, certificate layout, reviewer policy and invoice timing. Time a complete mobile register and review correction, refund and reissue examples with sample data.

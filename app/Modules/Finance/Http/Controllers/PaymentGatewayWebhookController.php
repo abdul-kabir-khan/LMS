@@ -54,8 +54,6 @@ final class PaymentGatewayWebhookController
         }
 
         if ($callback->status !== GatewayCallbackStatus::Succeeded) {
-            $event->update(['status' => WebhookEventStatus::Ignored]);
-
             return response()->json(['status' => 'ignored'], 200);
         }
 
@@ -81,7 +79,9 @@ final class PaymentGatewayWebhookController
             'event_id' => $callback->eventId,
             'gateway_txn_id' => $callback->transactionId,
             'payload' => $payload,
-            'status' => WebhookEventStatus::Received->value,
+            'status' => $callback->status === GatewayCallbackStatus::Succeeded
+                ? WebhookEventStatus::Received->value
+                : WebhookEventStatus::Ignored->value,
             'received_at' => now(),
             'created_at' => now(),
             'updated_at' => now(),

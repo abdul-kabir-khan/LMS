@@ -10,6 +10,8 @@ use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Models\TimetableSession;
 use App\Modules\Admissions\Models\Application;
+use App\Modules\Finance\Models\Installment;
+use App\Modules\Finance\Models\Invoice;
 use App\Modules\Learning\Models\LrnProgressSnapshot;
 use App\Modules\Platform\Models\AuditLog;
 use App\Modules\Platform\Models\Branch;
@@ -83,6 +85,7 @@ final class InstituteReportTest extends TestCase
         $this->assertSame([], $result->viewData('exports'));
         $this->get('/admin/reports?type=attendance')->assertForbidden();
         $this->get('/admin/reports?type=finance')->assertForbidden();
+        $this->get('/admin/reports?type=aging')->assertForbidden();
         $accountant = User::factory()->create(['branch_id' => $this->entry->branch_id])->assignRole('accountant');
         $this->actingAs($accountant)->get($url)->assertForbidden();
         $this->get('/admin/reports?type=progress')->assertForbidden();
@@ -90,6 +93,59 @@ final class InstituteReportTest extends TestCase
         $csv = $this->get($response->viewData('exports')['csv'])->assertOk()->streamedContent();
         $this->assertStringContainsString('Net collections', $csv);
         $this->assertStringNotContainsString($this->entry->student->student_no, $csv);
+    }
+
+    public function test_aging_uses_local_today_includes_legacy_invoices_and_limits_exports_to_the_selected_class(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 14)->setTime(19, 5));
+        $other = $this->enroll()->load('batch');
+        $entry = $this->entry;
+        $branch = $entry->branch_id;
+        $today = today('Asia/Karachi');
+        $this->assertSame('2026-12-15', $today->toDateString());
+        $invoice = Invoice::factory()->create(['enrollment_id' => $entry->id, 'branch_id' => $branch, 'amount_paisa' => 80_008]);
+        foreach ([0, 1, 30, 31, 60, 61, 90, 91] as $index => $days) {
+            Installment::factory()->create([
+                'invoice_id' => $invoice->id, 'sequence' => $index + 1, 'amount_paisa' => 10_001,
+                'due_date' => $today->copy()->subDays($days),
+            ]);
+        }
+        Invoice::factory()->create(['enrollment_id' => $other->id, 'branch_id' => $other->branch_id, 'amount_paisa' => 999_999]);
+        $legacy = Enrollment::factory()->create(['branch_id' => $branch, 'batch_id' => $entry->batch_id, 'student_id' => Student::factory()->create(['branch_id' => $branch])->id]);
+        Invoice::factory()->create(['enrollment_id' => $legacy->id, 'branch_id' => $branch, 'amount_paisa' => 3500, 'due_date' => $today]);
+        $accountant = User::factory()->create(['branch_id' => $branch])->assignRole('accountant');
+        $this->actingAs($accountant);
+        $url = '/admin/reports?type=aging';
+        $this->get($url.'&branch='.$other->branch_id)->assertNotFound();
+        $this->get($url.'&batch='.$other->batch_id)->assertNotFound();
+        $this->get($url.'&course='.$other->batch->course_id)->assertNotFound();
+        $report = $this->get($url.'&batch='.$entry->batch_id.'&course='.$entry->batch->course_id.'&from=2025-01-01&to=2025-01-02')
+            ->assertOk()->assertSee('835.08')->assertSee('2026-12-15')->assertDontSee(__('reports.review'))
+            ->assertDontSee($entry->student->student_no);
+        $rows = $report->viewData('rows');
+        $this->assertSame([13_501, 20_002, 20_002, 20_002, 10_001, 83_508, 83_508, 0, ''], array_column($rows, 2));
+        $this->assertSame(9, $rows[5][1]);
+        $links = $report->viewData('exports');
+        $csv = $this->get($links['csv'])->assertOk()->streamedContent();
+        $this->assertStringContainsString('83508', $csv);
+        $this->assertStringNotContainsString('999999', $csv);
+        $this->assertStringNotContainsString($entry->student->student_no, $csv);
+        $this->assertStringStartsWith('PK', $this->get($links['xlsx'])->assertOk()->streamedContent());
+    }
+
+    public function test_report_flags_offsetting_schedule_errors_even_when_the_branch_total_balances(): void
+    {
+        $entry = $this->entry;
+        foreach ([-1, 1] as $offset) {
+            $enrollment = Enrollment::factory()->create(['branch_id' => $entry->branch_id, 'batch_id' => $entry->batch_id,
+                'student_id' => Student::factory()->create(['branch_id' => $entry->branch_id])->id]);
+            $invoice = Invoice::factory()->create(['enrollment_id' => $enrollment->id, 'branch_id' => $entry->branch_id, 'amount_paisa' => 9000]);
+            Installment::factory()->create(['invoice_id' => $invoice->id, 'amount_paisa' => 9000 + $offset]);
+        }
+        $rows = $this->actingAs($this->manager)->get('/admin/reports?type=aging')
+            ->assertOk()->assertSee(__('reports.review'))->viewData('rows');
+        $this->assertSame(0, $rows[7][2]);
+        $this->assertSame(2, $rows[8][1]);
     }
 
     public function test_attendance_and_latest_snapshot_do_not_conflate_missing_data_and_zero(): void

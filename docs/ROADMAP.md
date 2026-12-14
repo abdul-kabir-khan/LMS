@@ -1,6 +1,6 @@
 # Development Roadmap
 
-The local practice site and recovery utility are documented in [Local recovery](LOCAL_RECOVERY.md). [Institute reports](START_HERE.md#download-a-report) includes downloadable admissions, enrollment, finance, attendance and learning results. Live access still requires provider setup and acceptance.
+See [current phase status](COMPLETION_PLAN.md#phase-status-on-14-december-2026) for the distinction between working features and launch approval. The local practice site and recovery utility are documented in [Local recovery](LOCAL_RECOVERY.md). [Institute reports](START_HERE.md#download-a-report) includes downloadable admissions, enrollment, finance, overdue balances, attendance and learning results. Live access still requires provider setup and acceptance.
 
 **14 December 2026 review** · This is the historical phase checklist. See the [completion plan](COMPLETION_PLAN.md) for evidence, remaining work and revised effort, and the [requirements tracker](REQUIREMENTS_TRACKER.md) for sign-off. Checkboxes alone do not establish readiness of the current build.
 
@@ -77,7 +77,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 ## Phase 3 — Admissions and Enrollment (3 weeks)
 
 - [x] Public catalog: published courses on the home page, `/catalog` listing and a course detail page with fee and syllabus (2026-11-13)
-- [ ] Public site: contact and FAQ pages
+- [x] Public contact and FAQ pages
 - [x] Applicant registration with email verification — `/apply`, `/apply/login`, `/apply/status`, signed verification links and resend (2026-11-13)
 - [x] Application form with document upload and duplicate guard (2026-11-18)
 - [x] Application status tracking for applicants (2026-11-21): decision reason and notes, decision date, offered deadline and date in the applicant's timezone, their own documents with a replacement window before a decision, earlier applications, actionable rejection, approval-without-offer copy, expired-offer recovery, update marker, and a fallback when a decided status has no decision row
@@ -94,14 +94,14 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 ## Phase 4 — Fees, Payments and Reporting
 
 - [ ] Fee assignment, discounts and scholarships with approval
-- [ ] Invoice generation (idempotent) and installment scheduling
-- [ ] Offline payment recording with receipt file
+- [x] Invoice generation (idempotent) and installment scheduling
+- [x] Offline payment recording with a generated receipt PDF
 - [ ] Gateway adapter contract + one live provider + fake adapter for tests
-- [ ] Payment webhook verification, idempotency, ledger posting
-- [ ] Receipts (numbering + PDF + email)
-- [ ] Refunds with two-person approval
-- [ ] Outstanding and aging reports; collections by period
-- [ ] Ledger reconciliation job and variance report
+- [x] Payment webhook verification, duplicate prevention, ledger posting and bounded recovery in automated tests
+- [x] Receipt numbering, PDF and local email
+- [x] Refunds with two-person approval
+- [x] Live outstanding fees by installment age and collections by period
+- [x] Ledger reconciliation job and variance report
 
 **Exit criteria:** an invoice can be settled offline and online; duplicate webhooks cause no duplicate payments; refunds require two humans; the aging report equals the sum of the ledger for the same filter. Money tests cover rounding and overpayment.
 
@@ -117,7 +117,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Nightly pull: completion, grades, last access → `lrn_progress_snapshots` — 2026-12-11, one row per enrolment per day; `learning:pull-progress` runs it on demand
 - [x] Integration Issues screen: failed/dead jobs with retry — 2026-12-12, the Failed tab shows rows still retrying with their reason, and "Retry now" releases one for the next sync run
 - [x] Sync status surfaced per student and per enrollment — 2026-12-11, one service answers both; the student list and the batch roster show it
-- [ ] Deep links from student portal into mapped Moodle courses
+- [x] Permission-checked course links in the student portal for confirmed enrollments when a Moodle portal is configured
 - [ ] Failure-injection tests: Moodle down, timeout, error payload, duplicate enrolment
 
 **Exit criteria:** a student accepts an offer, pays, enrolls, clicks "Start learning" and lands inside the correct Moodle course without a second login; withdrawing them removes access within one sync cycle; a Moodle outage produces dead jobs that can be retried successfully afterwards.

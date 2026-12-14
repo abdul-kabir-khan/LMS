@@ -1,5 +1,7 @@
 # Data Ownership and Core Data Model
 
+**Payment recovery** · The additive migration `2026_12_14_000003_track_gateway_recovery` adds `webhook_events.recovery_attempts` with a default of zero. A scheduler claim increments the count and updates `updated_at`. The original `received_at` remains unchanged. The count covers automated recovery dispatches only, separate from a worker's internal retries.
+
 Status: **approved**. The two previously unresolved ownership questions (Attendance, Certificate) are now decided — ADR-005 and ADR-006.
 
 ## 1. Principle

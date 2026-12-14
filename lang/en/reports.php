@@ -3,6 +3,14 @@
 declare(strict_types=1);
 
 return [
+    'aging' => 'Outstanding fees by age',
+    'lateness' => 'Days overdue', 'items' => 'Count', 'rupees' => 'Amount (Rs)',
+    'bucket_current' => 'Due today or later', 'bucket_1-30' => '1–30 days', 'bucket_31-60' => '31–60 days',
+    'bucket_61-90' => '61–90 days', 'bucket_90+' => 'Over 90 days', 'outstanding' => 'Total outstanding',
+    'ledger_balance' => 'Invoice totals less net ledger payments', 'difference' => 'Difference',
+    'mismatches' => 'Invoices to review', 'today' => 'Live balances on :date',
+    'help_aging' => 'Each unpaid installment counts once. Older invoices without a schedule count once on their due date. The check compares every invoice with payments, approved refunds and ledger entries. Downloads use paisa.',
+    'review' => 'Some invoices differ from their payment records or ledger. Review the branch reconciliation before using these figures.',
     'finance' => 'Finance summary', 'account' => 'Account or total', 'debit' => 'Debit (paisa)', 'credit' => 'Credit (paisa)',
     'amount' => 'Total (paisa)', 'collections' => 'Collections', 'refunds' => 'Refunds', 'net_revenue' => 'Net collections',
     'help_finance' => 'Branch totals for the selected accounting dates. Course and batch filters do not apply. All amounts are in paisa. Divide by 100 for rupees.',

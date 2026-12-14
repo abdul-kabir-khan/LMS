@@ -209,6 +209,10 @@ final class ApplicationConversionTest extends TestCase
         $csv = $this->get($report->viewData('exports')['csv'])->assertOk()->streamedContent();
         $this->assertStringContainsString('1100000', $csv);
         $this->assertStringNotContainsString($enrollment->student->student_no, $csv);
+        $aging = $this->get('/admin/reports?type=aging')->assertOk()->assertDontSee(__('reports.review'))->viewData('rows');
+        $this->assertSame(100_000, $aging[5][2]);
+        $this->assertSame(100_000, $aging[6][2]);
+        $this->assertSame(0, $aging[7][2]);
         $this->assertFalse($finance->clearedForCertificate($enrollment));
         Livewire::test(ListInvoices::class)
             ->callAction(TestAction::make('issueReceipt')->table($invoice))

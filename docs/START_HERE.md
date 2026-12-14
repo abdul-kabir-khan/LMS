@@ -53,7 +53,11 @@ Open the [staff dashboard](http://localhost:8082/admin). Your account permission
 
 Sign in as staff and choose **Institute → Institute reports**. Select a branch, course, date range and optionally a batch. Choose **Show report** after changing the filters. Admissions counts the current stage of applications opened during those dates. Enrollments lists students by enrollment date. Attendance uses held sessions in that period. Learning progress uses the most recent available Moodle reading in the period. Finance summary exports the branch ledger totals in paisa. Divide by 100 for rupees.
 
-Staff with export permission can download CSV or Excel. Refresh the page after ten minutes for fresh links. Treat these files as private student records.
+To check unpaid fees, open [Outstanding fees by age](http://localhost:8082/admin/reports?type=aging). Choose a branch and optionally a course or batch. This report uses today's date in the branch time zone and shows live balances in rupees. Each unpaid installment counts once. Amounts due today are current. Older invoices with no schedule count once on their invoice due date.
+
+**Invoices to review** counts invoices where the unpaid schedule, payment records or ledger balance disagree. A zero overall difference can hide two opposite errors. If a warning appears, compare the invoices and receipts with the Finance reconciliation report before collecting a disputed balance. The report changes no records.
+
+Staff with export permission can download CSV or Excel. The outstanding fees export stores amounts in paisa. Refresh the page after ten minutes for fresh links. Treat these files as private student records.
 
 ## Practice courses
 

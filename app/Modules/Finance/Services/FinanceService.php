@@ -255,6 +255,11 @@ final class FinanceService
                 ->first());
 
             if ($existing !== null) {
+                if ($existing->invoice_id !== $invoice->getKey() || $existing->amount_paisa !== $amountPaisa
+                    || $existing->method !== $method) {
+                    throw new \InvalidArgumentException('Gateway transaction does not match the previous payment.');
+                }
+
                 return $existing;
             }
         }
@@ -678,6 +683,12 @@ final class FinanceService
             'refunds' => (int) $sourceRefunds,
             'net_revenue' => (int) $sourceCredits - (int) $sourceRefunds,
         ];
+    }
+
+    /** @return array{buckets:array<string,array{count:int,amount_paisa:int}>,total:array{count:int,amount_paisa:int},ledger_balance:int,mismatches:int} */
+    public function outstandingReport(int $branchId, CarbonInterface $today, ?int $course, ?int $batch): array
+    {
+        return InstallmentAging::forBranch($branchId, $today, $course, $batch);
     }
 
     /**
