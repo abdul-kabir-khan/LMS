@@ -62,13 +62,58 @@ final class ProgressSnapshotPullTest extends TestCase
         $this->assertTrue($snapshot->captured_at->eq(now()->startOfDay()));
 
         Http::assertSent(function (Request $request): bool {
-            return $request['wsfunction'] === 'core_completion_get_course_completion_status'
+            return $request['wsfunction'] === 'core_completion_get_activities_completion_status'
                 && (int) ($request['courseid'] ?? 0) === 31
                 && (int) ($request['userid'] ?? 0) === 4242;
         });
 
         Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'gradereport_user_get_grade_items');
         Http::assertSent(fn (Request $request): bool => $request['wsfunction'] === 'core_enrol_get_enrolled_users');
+    }
+
+    public function test_confirmed_classroom_wins_over_a_different_fee_mapping_and_hidden_grades_stay_private(): void
+    {
+        $enrollment = $this->enrolledStudent(31, 4242);
+        $enrollment->forceFill(['learning_course_id' => 44])->save();
+        Http::fake(fn (Request $request) => match ($request['wsfunction']) {
+            'core_enrol_get_enrolled_users' => Http::response([['id' => 4242]]),
+            'core_completion_get_activities_completion_status' => Http::response([
+                'statuses' => [['cmid' => '4', 'tracking' => '2', 'state' => 1, 'valueused' => false]],
+                'warnings' => [],
+            ]),
+            'gradereport_user_get_grade_items' => Http::response([
+                'usergrades' => [['userid' => 4242, 'gradeitems' => [
+                    ['itemtype' => 'course', 'graderaw' => 95, 'gradeishidden' => true],
+                ]]],
+            ]),
+            default => Http::response([], 500),
+        });
+
+        $this->assertSame(1, (new PullMoodleProgressJob)->pull()['captured']);
+        $snapshot = LrnProgressSnapshot::query()->sole();
+        $this->assertSame(100, $snapshot->completion_percent);
+        $this->assertNull($snapshot->course_grade);
+        Http::assertNotSent(fn (Request $request) => (int) $request['courseid'] !== 44);
+    }
+
+    public function test_a_malformed_activity_response_does_not_erase_a_reading(): void
+    {
+        $this->enrolledStudent(31, 4242);
+        $valid = true;
+        Http::fake(function (Request $request) use (&$valid) {
+            return match ($request['wsfunction']) {
+                'core_enrol_get_enrolled_users' => Http::response([['id' => 4242]]),
+                'core_completion_get_activities_completion_status' => Http::response($valid
+                    ? ['statuses' => [['tracking' => 1, 'state' => 0]]]
+                    : ['completionstatus' => ['completed' => true]]),
+                'gradereport_user_get_grade_items' => Http::response(['usergrades' => [['gradeitems' => []]]]),
+                default => Http::response([], 500),
+            };
+        });
+        $this->assertSame(1, (new PullMoodleProgressJob)->pull()['captured']);
+        $valid = false;
+        $this->assertSame(1, (new PullMoodleProgressJob)->pull()['failed']);
+        $this->assertSame(0, LrnProgressSnapshot::query()->sole()->completion_percent);
     }
 
     public function test_a_second_pull_on_the_same_day_updates_the_one_row(): void
@@ -78,7 +123,7 @@ final class ProgressSnapshotPullTest extends TestCase
         Http::fake(function (Request $request) use (&$grade) {
             return match ($request['wsfunction']) {
                 'core_enrol_get_enrolled_users' => Http::response([['id' => 4242, 'lastcourseaccess' => 0]], 200),
-                'core_completion_get_course_completion_status' => Http::response(['completionstatus' => ['completions' => []]], 200),
+                'core_completion_get_activities_completion_status' => Http::response(['statuses' => [], 'warnings' => []], 200),
                 'gradereport_user_get_grade_items' => Http::response([
                     'usergrades' => [['gradeitems' => [['itemtype' => 'course', 'graderaw' => $grade]]]],
                 ], 200),
@@ -106,13 +151,11 @@ final class ProgressSnapshotPullTest extends TestCase
         Http::fake(function (Request $request) {
             return match ($request['wsfunction']) {
                 'core_enrol_get_enrolled_users' => Http::response([['id' => 4242, 'lastcourseaccess' => 0]], 200),
-                'core_completion_get_course_completion_status' => Http::response([
-                    'completionstatus' => [
-                        'completed' => false,
-                        'completions' => [
-                            ['cmid' => 1, 'tracking' => 0, 'completionstate' => 0],
-                        ],
+                'core_completion_get_activities_completion_status' => Http::response([
+                    'statuses' => [
+                        ['cmid' => 1, 'tracking' => 0, 'state' => 0],
                     ],
+                    'warnings' => [],
                 ], 200),
                 'gradereport_user_get_grade_items' => Http::response([
                     'usergrades' => [
@@ -161,13 +204,11 @@ final class ProgressSnapshotPullTest extends TestCase
             }
 
             return match ($request['wsfunction']) {
-                'core_completion_get_course_completion_status' => Http::response([
-                    'completionstatus' => [
-                        'completed' => true,
-                        'completions' => [
-                            ['cmid' => 1, 'tracking' => 2, 'completionstate' => 1],
-                        ],
+                'core_completion_get_activities_completion_status' => Http::response([
+                    'statuses' => [
+                        ['cmid' => 1, 'tracking' => 2, 'state' => 1],
                     ],
+                    'warnings' => [],
                 ], 200),
                 default => Http::response([
                     'usergrades' => [['gradeitems' => [['itemtype' => 'course', 'graderaw' => 90]]]],
@@ -222,14 +263,12 @@ final class ProgressSnapshotPullTest extends TestCase
                 'core_enrol_get_enrolled_users' => Http::response([
                     ['id' => 4242, 'lastcourseaccess' => 1765284000],
                 ], 200),
-                'core_completion_get_course_completion_status' => Http::response([
-                    'completionstatus' => [
-                        'completed' => false,
-                        'completions' => [
-                            ['cmid' => 1, 'tracking' => 2, 'completionstate' => 1],
-                            ['cmid' => 2, 'tracking' => 2, 'completionstate' => 0],
-                        ],
+                'core_completion_get_activities_completion_status' => Http::response([
+                    'statuses' => [
+                        ['cmid' => 1, 'tracking' => 2, 'state' => 1],
+                        ['cmid' => 2, 'tracking' => 2, 'state' => 0],
                     ],
+                    'warnings' => [],
                 ], 200),
                 'gradereport_user_get_grade_items' => Http::response([
                     'usergrades' => [

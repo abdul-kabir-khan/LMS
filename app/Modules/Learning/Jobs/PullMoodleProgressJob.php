@@ -69,9 +69,9 @@ final class PullMoodleProgressJob implements ShouldBeUnique, ShouldQueue
 
         $enrollments = Enrollment::query()
             ->whereIn('status', [EnrollmentStatus::Active, EnrollmentStatus::Completed])
-            ->whereNotNull('fee_structure_id')
+            ->where(fn ($query) => $query->whereNotNull('fee_structure_id')->orWhereNotNull('learning_course_id'))
             ->when($branchId !== null, fn ($query) => $query->where('branch_id', $branchId))
-            ->get(['id', 'branch_id', 'student_id', 'fee_structure_id', 'status']);
+            ->get(['id', 'branch_id', 'student_id', 'fee_structure_id', 'learning_course_id', 'status']);
 
         if ($enrollments->isEmpty()) {
             return ['captured' => 0, 'skipped' => 0, 'failed' => 0];
@@ -84,7 +84,10 @@ final class PullMoodleProgressJob implements ShouldBeUnique, ShouldQueue
             fn () => LrnCourseMapping::query()
                 ->whereIn('ims_fee_structure_id', $enrollments->pluck('fee_structure_id')->unique()->all())
                 ->whereNotNull('moodle_course_id')
-                ->pluck('moodle_course_id', 'ims_fee_structure_id')
+                ->get(['branch_id', 'ims_fee_structure_id', 'moodle_course_id'])
+                ->mapWithKeys(fn (LrnCourseMapping $mapping) => [
+                    $mapping->branch_id.'-'.$mapping->ims_fee_structure_id => $mapping->moodle_course_id,
+                ])
                 ->all(),
         );
 
@@ -99,10 +102,12 @@ final class PullMoodleProgressJob implements ShouldBeUnique, ShouldQueue
         $lastAccessByCourse = [];
 
         foreach ($enrollments as $enrollment) {
-            $moodleCourseId = $courseIds[$enrollment->fee_structure_id] ?? null;
+            // A fee change must never redirect historic progress to another classroom.
+            $moodleCourseId = $enrollment->learning_course_id
+                ?? $courseIds[$enrollment->branch_id.'-'.$enrollment->fee_structure_id] ?? null;
             $moodleUserId = $userIds[$enrollment->student_id] ?? null;
 
-            if (! is_string($moodleCourseId) || ! is_numeric($moodleCourseId) || $moodleUserId === null) {
+            if (filter_var($moodleCourseId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false || $moodleUserId === null) {
                 $counts['skipped']++;
 
                 continue;
@@ -132,7 +137,7 @@ final class PullMoodleProgressJob implements ShouldBeUnique, ShouldQueue
                     'branch_id' => $enrollment->branch_id,
                     'moodle_course_id' => $courseId,
                     'moodle_user_id' => (int) $moodleUserId,
-                    'error' => $e->getMessage(),
+                    'error' => $e::class,
                 ]);
             }
         }

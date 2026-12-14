@@ -57,7 +57,15 @@ Staff with export permission can download CSV or Excel. Refresh the page after t
 
 ## Practice courses
 
-**Start Moodle Practice.cmd** opens the separate [practice site](http://localhost:8093). Use **admin** and the value in the local [practice password file](../.tools/moodle-build/admin-key). Keep that file private. This site uses sample courses. It has no live student credentials, payment connection or automatic sign-in from LMS2.
+Double-click **Start Moodle Practice.cmd** and open [My courses](http://localhost:8093/my/courses.php). Choose a username below and copy the contents of the corresponding private password file. Use a separate browser window in private mode for a second account.
+
+| Username | Private password file | What you can try |
+|---|---|---|
+| learner | [Learner password](../.tools/moodle-build/learner-key) | Open Web Development Fundamentals to build a web page. Open Diploma in Information Technology to practise spreadsheet totals. |
+| instructor | [Instructor password](../.tools/moodle-build/instructor-key) | Open either course, review activity completion under Reports and turn on edit mode to add material. |
+| admin | [Administrator password](../.tools/moodle-build/admin-key) | Manage this practice site. Keep this account for administration. |
+
+Opening the exercise marks it as viewed. Both exercises have already been opened to test the sample learner. This records a visit and awards no marks. The practice site is separate from the institute. It has no live student credentials, payment connection or automatic sign-in from LMS2.
 
 ## Backups
 

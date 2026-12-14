@@ -19,7 +19,7 @@ use Illuminate\Support\Carbon;
  * engagement.
  *
  * Only allowlisted functions are used (docs §3.2):
- * `core_completion_get_course_completion_status`, `gradereport_user_get_grade_items`.
+ * `core_completion_get_activities_completion_status`, `gradereport_user_get_grade_items`.
  * Last access is read from the course roster by the caller, which already has
  * it, rather than repeating the roster call per enrolment.
  */
@@ -54,11 +54,11 @@ final class MoodleProgressPuller
     }
 
     /**
-     * Activity completion from `core_completion_get_course_completion_status`.
+     * Activity completion from `core_completion_get_activities_completion_status`.
      *
      * Moodle reports an entry per course module with a `tracking` mode: 0 means
      * the activity does not track completion, so it is not part of the total.
-     * `completionstate` 1 (complete) and 2 (complete pass) count as done; 3
+     * `state` 1 (complete) and 2 (complete pass) count as done; 3
      * (complete fail) is work the student did, so it counts as an activity
      * finished but is not a pass — the percentage is about activity, not grade.
      *
@@ -70,35 +70,37 @@ final class MoodleProgressPuller
      */
     private function completion(MoodleWebService $moodle, int $courseId, int $userId): array
     {
-        $response = $moodle->call('core_completion_get_course_completion_status', [
+        $response = $moodle->call('core_completion_get_activities_completion_status', [
             'courseid' => $courseId,
             'userid' => $userId,
         ]);
 
-        $status = $response['completionstatus'] ?? null;
-
-        if (! is_array($status)) {
-            return $this->untracked();
+        $activities = $response['statuses'] ?? null;
+        if (! is_array($activities) || ! array_is_list($activities) || ! empty($response['warnings'])) {
+            throw new \RuntimeException('Moodle returned incomplete activity progress.');
         }
 
-        $activities = is_array($status['completions'] ?? null) ? $status['completions'] : [];
-
-        $tracked = array_filter(
-            $activities,
-            static fn (mixed $activity): bool => is_array($activity)
-                && (int) ($activity['tracking'] ?? 0) !== 0,
-        );
-
-        $total = count($tracked);
+        $total = $completed = 0;
+        foreach ($activities as $activity) {
+            if (! is_array($activity) || ! in_array($activity['tracking'] ?? null, [0, 1, 2, '0', '1', '2'], true)) {
+                throw new \RuntimeException('Invalid Moodle activity tracking mode.');
+            }
+            if ((int) $activity['tracking'] === 0) {
+                continue;
+            }
+            if (! in_array($activity['state'] ?? null, [0, 1, 2, 3, 4, '0', '1', '2', '3', '4'], true)) {
+                throw new \RuntimeException('Invalid Moodle activity state.');
+            }
+            $total++;
+            // Includes completed attempts with a hidden failing grade.
+            if ((int) $activity['state'] !== 0) {
+                $completed++;
+            }
+        }
 
         if ($total === 0) {
             return $this->untracked();
         }
-
-        $completed = count(array_filter(
-            $tracked,
-            static fn (array $activity): bool => in_array((int) ($activity['completionstate'] ?? 0), [1, 2, 3], true),
-        ));
 
         // A whole percent is enough for a trend and cannot drift between
         // databases over a float; Moodle itself reports integers here.
@@ -123,14 +125,23 @@ final class MoodleProgressPuller
             'userid' => $userId,
         ]);
 
-        $userGrades = is_array($response['usergrades'] ?? null) ? $response['usergrades'] : [];
-        $userGrade = is_array($userGrades[0] ?? null) ? $userGrades[0] : [];
-
-        $items = is_array($userGrade['gradeitems'] ?? null) ? $userGrade['gradeitems'] : [];
+        $userGrades = $response['usergrades'] ?? null;
+        if (! is_array($userGrades) || count($userGrades) !== 1 || ! is_array($userGrades[0] ?? null)
+            || ! empty($response['warnings']) || (int) ($userGrades[0]['userid'] ?? $userId) !== $userId) {
+            throw new \RuntimeException('Moodle did not return a grade report for the requested learner.');
+        }
+        $items = $userGrades[0]['gradeitems'] ?? null;
+        if (! is_array($items)) {
+            throw new \RuntimeException('Incomplete Moodle grade items.');
+        }
 
         foreach ($items as $item) {
             if (! is_array($item) || ($item['itemtype'] ?? null) !== 'course') {
                 continue;
+            }
+
+            if (! empty($item['gradeishidden']) || ! empty($item['gradehiddenbydate'])) {
+                return null;
             }
 
             $raw = $item['graderaw'] ?? null;

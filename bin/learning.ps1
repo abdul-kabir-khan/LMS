@@ -49,6 +49,10 @@ if ($Setup) {
     if ($LASTEXITCODE) {throw 'Course setup failed.'}
 }
 if (!(Test-Path "$base\installed")) {throw 'Run bin\learning.ps1 -Setup first.'}
+if ($Check) {
+    & $php @phpOptions docker/moodle-local/verify.php
+    if ($LASTEXITCODE) {throw 'Check the two practice courses, roles and enrolments.'}
+}
 if (!(Get-NetTCPConnection -LocalPort 8093 -State Listen -ErrorAction SilentlyContinue)) {
     $webOptions = $phpOptions + @('-S','127.0.0.1:8093','-t','public')
     Start-Process -FilePath $php -WorkingDirectory $site -WindowStyle Hidden -ArgumentList $webOptions -RedirectStandardError "$base\server.log" -RedirectStandardOutput "$base\server-output.log"

@@ -187,7 +187,7 @@ Everything Moodle-specific (function names, field quirks, error codes) is trappe
 | Enrollments | IMS → Moodle | WS `enrol_manual_enrol_users` | On change (outbox) |
 | Suspension | IMS → Moodle | WS `core_user_update_users` (suspended) / enrol suspend | On change |
 | Courses | IMS → Moodle | WS `core_course_create_courses` / manual mapping in admin | On course publish |
-| Completion | Moodle → IMS | WS `core_completion_get_course_completion_status` | Nightly + on demand |
+| Completion | Moodle → IMS | WS `core_completion_get_activities_completion_status` | Nightly + on demand |
 | Grades | Moodle → IMS | WS `gradereport_user_get_grade_items` | Nightly |
 | Last access | Moodle → IMS | `core_user_get_users_by_field` / course participants | Nightly |
 

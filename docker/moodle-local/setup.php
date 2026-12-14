@@ -34,8 +34,4 @@ foreach (['LMS2-WEB' => 'Web Development Fundamentals', 'LMS2-DIT' => 'Diploma i
         ]);
     }
 }
-foreach (get_courses($category->id) as $course) {
-    if (in_array($course->shortname, ['LMS2-WEB', 'LMS2-DIT'], true)) {
-        echo $course->shortname.' '.$course->id.PHP_EOL;
-    }
-}
+require __DIR__.'/practice.php';

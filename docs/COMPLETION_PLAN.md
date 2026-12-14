@@ -4,7 +4,7 @@
 
 The Windows installation has eight healthy services. The student account now shows its linked enrollment, invoice, net payments, balance and next installment. The conversion test covers a three-part invoice, partial and final payments, a separately approved refund and isolation from another applicant. Staff can search and import students, check the audit trail and use the reconciliation report. Course availability accounts for held seats. The site has working contact, FAQ and about pages.
 
-Next verify the complete flow with institute staff using sample data, complete the Moodle test environment, provision a learner and demonstrate restricted access and revocation with single sign-on. Test Safepay in its sandbox before enabling real payments. The teaching register, QR check-in, gradebook, published cards, eligibility checks, serial verification and academic notices are connected. See [staff instructions](START_HERE.md#try-exams-and-certificates).
+The local Moodle practice site has a learner and instructor in two courses. Browser checks confirmed both exercises, separate editing rights and recorded views. Suspending the Web course preserved access to the IT course, and restoring Web access preserved progress. The practice site uses its own passwords. Next verify the complete flow with institute staff using sample data, provision a learner through the institute integration and demonstrate restricted access and revocation with single sign-on. Test Safepay in its sandbox before enabling real payments. The teaching register, QR check-in, gradebook, published cards, eligibility checks, serial verification and academic notices are connected. See [staff instructions](START_HERE.md#try-exams-and-certificates).
 
 ### Work remaining after this build
 
