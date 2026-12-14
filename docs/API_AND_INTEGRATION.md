@@ -1,5 +1,9 @@
 # API and Integration Strategy
 
+## Teaching web routes
+
+Authenticated staff use `GET /teaching?day=YYYY-MM-DD` and `GET /teaching/sessions/{session}`. The HTML register posts a CSRF token, roster version and one `marks[enrollment_id]` value per student to the same session URL. Allowed statuses are present, absent, late and excused. A successful save redirects to the register. Out-of-scope and cancelled sessions return 404. Stale, incomplete or future submissions return form errors without recording marks. QR check-in is not exposed.
+
 ## Local web routes in the December recovery build
 
 - `GET /apply/receipts/{receipt}` downloads a receipt or credit note linked to the signed-in student's payment. The status page generates ten-minute signed URLs. An unsigned link returns 403 for a verified user. A different account with a valid link receives 404.
@@ -20,7 +24,10 @@ Status: approved. Implements ADR-007 (Moodle via WS only), ADR-008 (outbox), ADR
 | OIDC provider `/oauth/*` | Moodle (and future systems) | Authorization code + PKCE | Stable contract |
 | Payment webhooks `/api/webhooks/{provider}` | Gateway | Provider signature (HMAC) | Provider-defined |
 | Moodle Web Services (outbound) | IMS → Moodle | Moodle token per service | Moodle-managed |
-| Certificate verification `/verify/{serial}` | Public, unauthenticated | None | Stable, cacheable |
+| Certificate verification `/verify/{serial}` | Public, unauthenticated | None | No-store. UUID serial, 60 requests per minute. Unknown serial returns 404. |
+| Student PDFs `/apply/results/{enrollment}/{document}` | Verified enrollment owner | Ten-minute signature | Transcript or current certificate with matching serial |
+| Class check-in `/apply/check-in/{session}` | Verified enrolled account | Signed through the first 30 minutes | GET previews and POST confirms once. Instructor reviews before saving. |
+| Teaching results `/teaching/results` | Authorized teaching staff | Staff session | Batch-scoped mark entry, publication and credentials |
 
 The first-party UI is **not** built on the public API. Duplicating a JSON contract for our own pages adds auth surface and latency for no benefit (ADR-004).
 
@@ -95,7 +102,8 @@ Only these functions may be called. Adding one requires a documentation update a
 | Look up user | `core_user_get_users_by_field` |
 | List courses | `core_course_get_courses` |
 | Create course | `core_course_create_courses` |
-| Enroll users | `enrol_manual_enrol_users` |
+| Enroll, suspend or restore access | `enrol_manual_enrol_users` |
+| Withdraw manual enrollment | `enrol_manual_unenrol_users` |
 | List enrolments | `core_enrol_get_enrolled_users` |
 | Course completion status | `core_completion_get_course_completion_status` |
 | Activity completion | `core_completion_get_activities_completion_status` |
@@ -106,10 +114,10 @@ Only these functions may be called. Adding one requires a documentation update a
 
 | IMS field | Moodle field | Rule |
 |---|---|---|
-| `users.email` | `users.email` | Unique; also `idnumber` = `ims-{student_no}` |
+| `students.email` | `email` | Contact address only. Recovery requires an exact match on both username and idnumber. |
 | `users.first_name` | `firstname` | |
 | `users.last_name` | `lastname` | |
-| `users.username` | `username` | Deterministic: `ims-{student_no}`, lowercased — never derived from email (email changes). The student number stands in for the user UUID, which no record carries yet |
+| `students.id` | `username`, `idnumber` | `ims-student-{id}` remains stable across branch moves. Review existing mappings before enabling sync on a legacy site. |
 | `branches.code` | course `category` | One Moodle category per branch |
 | `courses.code` | `courses.shortname` | `{branch_code}-{course_code}` — must be unique |
 | `courses.name` | `courses.fullname` | |
@@ -121,6 +129,7 @@ Auth method in Moodle is set to OIDC only; `auth` field for created users is the
 - Moodle user `customfields` require the parameter name `customfields[0][type]`, `[value]`, `[shortname]` — a flat array will be silently ignored.
 - `enrol_manual_enrol_users` uses `roleid` (numeric, 5 = student by default) and `timestart`/`timeend` as Unix timestamps; `timeend = 0` means no end.
 - Suspension is a user-level flag (`suspended = 1`) and also a per-enrolment status; the IMS must set **both** for a full block, and clear both to restore. A reinstatement clears the flag and pushes the still-active enrolments again, because the withdrawal removed them from Moodle.
+- For a progress snapshot call `core_completion_get_activities_completion_status`. Count entries under `statuses` with manual or automatic tracking and read `state`. The course completion criteria endpoint is a separate measure. Use the confirmed Moodle classroom when available, even if the fee mapping changed. Preserve prior readings on malformed responses. Omit hidden or date-restricted course grades.
 - Completion requires completion tracking enabled at course level; a course created without it reports "unknown". The integration must detect and surface this rather than showing 0%.
 - Error responses arrive as HTTP 200 with a JSON `exception`/`errorcode` body — the client must inspect the payload, not the status code.
 
@@ -220,7 +229,8 @@ Requirements for all inbound webhooks:
 - CSRF exempt, but signature-verified before any parsing side effect.
 - Body size limit 64 KB.
 - Raw payload stored for replay/debugging (PII-minimised).
-- Processing is asynchronous; respond `200` quickly to stop gateway retries.
+- The endpoint returns `202` for newly accepted payments and `200` for duplicates or ignored callbacks. The worker checks the configured provider, successful status and original event and transaction identifiers before applying the payment. A transaction can be reused only for the same invoice, amount and method.
+- Every five minutes `finance:recover-payments` checks up to 100 verified confirmations left in `received` for at least ten minutes. Each atomic claim allows ten minutes for processing. After three recovery attempts and one more waiting period the command logs a warning and exits nonzero. Review the provider settlement, invoice, payment, ledger, receipt and failed jobs before intervening. Never enter a second manual payment to clear a warning. Use `php artisan finance:recover-payments --dry-run` to inspect counts without changing records. Ignored, invalid, processed and failed events are excluded.
 - Never trust `status` or `amount` in a browser redirect (return URL) — only the signed webhook counts.
 
 ## 7. Outbound Notifications
@@ -240,3 +250,9 @@ All channels implement one `Notifiable` contract with `send(Message) → Deliver
 - Moodle contract documented here; the integration module keeps a fixture per WS function response shape.
 - Contract tests run against a **staging Moodle**, never production.
 - Failure injection test: Moodle unavailable, Moodle returns an error payload, Moodle times out, duplicate webhook, invalid signature. Each must have a passing automated test.
+
+## Learning access and reports
+
+`GET /apply/courses/{enrollment}` checks the verified owner, branch, student status, confirmed account and course, and overdue installments. It redirects to the HTTPS Moodle portal only when configured. A course redirect alone does not provide OIDC. Every 15 minutes configured workers compare confirmed courses with the branch grace period. An unpaid installment is late after its due date plus the branch grace period. A payment or approved refund changes the next reconciliation. This policy assumes that finance has issued an invoice. An unbilled enrollment has no overdue installment. Certificate clearance remains stricter.
+
+`GET /admin/reports` provides current admissions stages, enrollments, held-class attendance, finance totals in paisa and Moodle engagement. Export links bind the filters, staff account and format for ten minutes. The download checks current permissions and records the event without names or marks.

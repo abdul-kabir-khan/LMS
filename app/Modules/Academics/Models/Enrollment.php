@@ -62,6 +62,8 @@ class Enrollment extends Model
     protected function casts(): array
     {
         return [
+            'learning_course_id' => 'integer',
+            'learning_suspended' => 'boolean',
             'enrolled_at' => 'date',
             'fee_paisa' => 'integer',
             'status' => EnrollmentStatus::class,
@@ -97,6 +99,18 @@ class Enrollment extends Model
     public function fee(): ?Money
     {
         return $this->fee_paisa === null ? null : Money::fromPaisa($this->fee_paisa);
+    }
+
+    /** @return HasOne<PublishedResult, $this> */
+    public function result(): HasOne
+    {
+        return $this->hasOne(PublishedResult::class);
+    }
+
+    /** @return HasOne<Certificate, $this> */
+    public function certificate(): HasOne
+    {
+        return $this->hasOne(Certificate::class)->latestOfMany();
     }
 
     /** @return HasOne<Invoice, $this> */

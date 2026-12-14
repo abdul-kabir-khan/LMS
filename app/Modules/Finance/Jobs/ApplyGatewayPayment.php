@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Finance\Jobs;
 
+use App\Modules\Finance\Enums\GatewayCallbackStatus;
 use App\Modules\Finance\Enums\PaymentMethod;
 use App\Modules\Finance\Enums\WebhookEventStatus;
 use App\Modules\Finance\Gateways\PaymentGateway;
@@ -12,6 +13,7 @@ use App\Modules\Finance\Models\WebhookEvent;
 use App\Modules\Finance\Services\FinanceService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -30,10 +32,17 @@ class ApplyGatewayPayment implements ShouldQueue
         private readonly int $eventId,
     ) {}
 
+    /** @return list<WithoutOverlapping> */
+    public function middleware(): array
+    {
+        return [(new WithoutOverlapping('event-'.$this->eventId))->dontRelease()->expireAfter(600)];
+    }
+
     public function handle(FinanceService $finance, PaymentGateway $gateway): void
     {
         // A retried delivery, or one already settled, is not this job's work.
         $event = WebhookEvent::query()
+            ->where('provider', $gateway->name())
             ->where('status', WebhookEventStatus::Received)
             ->find($this->eventId);
 
@@ -45,6 +54,14 @@ class ApplyGatewayPayment implements ShouldQueue
             $callback = $gateway->parseCallback($event->payload);
         } catch (InvalidArgumentException $exception) {
             $this->fail($event, $exception->getMessage());
+
+            return;
+        }
+
+        if ($callback->status !== GatewayCallbackStatus::Succeeded
+            || $callback->eventId !== $event->event_id
+            || $callback->transactionId === '' || $callback->transactionId !== $event->gateway_txn_id) {
+            $this->fail($event, 'Stored callback does not match a successful payment.');
 
             return;
         }

@@ -53,6 +53,7 @@ class Course extends Model
         'sessions_count',
         'syllabus',
         'fee_total_paisa',
+        'independent_review',
         'is_published',
     ];
 
@@ -64,6 +65,7 @@ class Course extends Model
             'duration_weeks' => 'integer',
             'sessions_count' => 'integer',
             'fee_total_paisa' => 'integer',
+            'independent_review' => 'boolean',
             'is_published' => 'boolean',
         ];
     }

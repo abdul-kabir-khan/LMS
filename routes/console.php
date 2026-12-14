@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 use App\Modules\Admissions\Jobs\ExpireOffers;
 use App\Modules\Finance\Services\FeeReminders;
+use App\Modules\Finance\Services\RecoverGatewayPayments;
 use App\Modules\Finance\Support\InstallmentAging;
 use App\Modules\Finance\Support\LedgerReconciliation;
 use App\Modules\Learning\Jobs\ProcessOutboxJob;
 use App\Modules\Learning\Jobs\PullMoodleProgressJob;
+use App\Modules\Learning\Services\LearningService;
+use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\DeadJobReport;
 use App\Modules\Platform\Support\SchedulerHeartbeat;
+use App\Modules\Students\Services\DocumentReminders;
 use App\Support\Money;
 use Carbon\Carbon;
 use Illuminate\Foundation\Inspiring;
@@ -93,18 +97,25 @@ Schedule::command('model:prune', ['--model' => [Outbox::class]])
     ->daily()
     ->name('prune outbox');
 
+Artisan::command('finance:recover-payments {--dry-run}', function (RecoverGatewayPayments $recovery): int {
+    $result = $recovery->run((bool) $this->option('dry-run'));
+    $this->line(sprintf('%d eligible, %d queued, %d require review.', $result['eligible'], $result['queued'], $result['exhausted']));
+
+    return $result['exhausted'] > 0 ? 1 : 0;
+})->purpose('Requeue verified payment confirmations that stalled before processing.');
+
+Schedule::command('finance:recover-payments')->everyFiveMinutes()->withoutOverlapping(15);
+
 // The ageing report reads the installment schedule, not the invoice's final due
 // date: an invoice due in three weeks can already be 45 days late on its first
 // installment. Output is per bucket, and `--json` is for whatever prints it.
 Artisan::command('finance:aging {--branch=} {--as-of=} {--json}', function (): int {
-    $asOf = $this->option('as-of') !== null && $this->option('as-of') !== ''
-        ? Carbon::parse((string) $this->option('as-of'))
-        : now();
-
     $branch = $this->option('branch') !== null && $this->option('branch') !== ''
         ? (int) $this->option('branch')
         : null;
 
+    $timezone = $branch === null ? config('app.timezone') : Branch::query()->findOrFail($branch)->timezone;
+    $asOf = $this->option('as-of') ? Carbon::parse((string) $this->option('as-of'), $timezone) : now($timezone);
     $report = InstallmentAging::forBranch($branch, $asOf);
 
     if ($this->option('json')) {
@@ -132,6 +143,9 @@ Artisan::command('finance:aging {--branch=} {--as-of=} {--json}', function (): i
         Money::fromPaisa($report['total']['amount_paisa'])->format(),
         $asOf->toDateString(),
     ));
+
+    $this->line(__('reports.ledger_balance').' · '.Money::fromPaisa($report['ledger_balance'])->format());
+    $this->line(__('reports.mismatches').' · '.$report['mismatches']);
 
     return 0;
 })->purpose('Report outstanding fees by how many days late each installment is.');
@@ -252,3 +266,19 @@ Schedule::command('learning:pull-progress')
     ->dailyAt('02:30')
     ->withoutOverlapping(60)
     ->name('pull moodle progress');
+
+Artisan::command('students:expiry-reminders {--dry-run}', function (): void {
+    $preview = (bool) $this->option('dry-run');
+    $count = app(DocumentReminders::class)->run($preview);
+    $this->info(($preview ? 'Eligible' : 'Queued').' document reminders: '.$count);
+})->purpose('Notify verified student accounts of documents expiring within 30 days.');
+
+Schedule::command('students:expiry-reminders')->dailyAt('04:00')->withoutOverlapping(60);
+
+Artisan::command('learning:reconcile-access {--dry-run}', function (): void {
+    $count = app(LearningService::class)->reconcileAccess((bool) $this->option('dry-run'));
+    $this->info('Learning access changes: '.$count);
+})->purpose('Queue suspension and reinstatement for confirmed Moodle courses.');
+
+Schedule::command('learning:reconcile-access')->everyFifteenMinutes()->withoutOverlapping(30)
+    ->when(fn () => filled(config('moodle.base_url')) && filled(config('moodle.token')));

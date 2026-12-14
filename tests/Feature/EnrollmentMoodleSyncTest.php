@@ -146,6 +146,25 @@ final class EnrollmentMoodleSyncTest extends TestCase
         $this->assertSame(4242, $enrollment->refresh()->lms_user_id);
     }
 
+    public function test_queued_push_does_not_restore_a_withdrawn_student_and_reactivation_queues_access(): void
+    {
+        config(['moodle.roles.student' => 5, 'moodle.base_url' => 'https://moodle.test', 'moodle.token' => 'test-token']);
+        Http::fake(['moodle.test/*' => Http::response('null', 200)]);
+        $batch = $this->batch();
+        $this->map($this->feeFor($batch), '31', $batch->branch_id);
+        $student = $this->student($batch->branch_id);
+        LrnUserMapping::recordForStudent($student->id, 4242, $batch->branch_id)->markSynced();
+        $entry = app(EnrollmentService::class)->enroll($student, $batch);
+        $entry->update(['status' => EnrollmentStatus::Withdrawn]);
+        (new ProcessOutboxJob)->handle();
+        Http::assertNotSent(fn (Request $request) => $request['wsfunction'] === 'enrol_manual_enrol_users');
+        $this->assertTrue($entry->refresh()->learning_suspended);
+        $entry->update(['status' => EnrollmentStatus::Active]);
+        (new ProcessOutboxJob)->handle();
+        $this->assertSame(31, $entry->refresh()->learning_course_id);
+        $this->assertFalse($entry->learning_suspended);
+    }
+
     private function batch(): Batch
     {
         $branch = Branch::factory()->create();

@@ -7,6 +7,7 @@ namespace App\Modules\Academics\Filament\Resources\Batches\RelationManagers;
 use App\Modules\Academics\Enums\CourseMode;
 use App\Modules\Academics\Enums\SessionStatus;
 use App\Modules\Academics\Models\Batch;
+use App\Modules\Academics\Models\TimetableSession;
 use App\Modules\Academics\Services\SessionScheduler;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -113,18 +114,30 @@ class TimetableSessionsRelationManager extends RelationManager
             ->defaultSort('sequence')
             ->headerActions([
                 $this->generateAction(),
-                CreateAction::make(),
+                CreateAction::make()->using(fn (array $data) => $this->saveSlot($data)),
             ])
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()->using(fn (array $data, TimetableSession $record) => $this->saveSlot($data, $record)),
                 DeleteAction::make(),
             ]);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function saveSlot(array $data, ?TimetableSession $session = null): TimetableSession
+    {
+        try {
+            return app(SessionScheduler::class)->save($this->batch(), $data, $session);
+        } catch (ValidationException $exception) {
+            Notification::make()->danger()->title(collect($exception->errors())->flatten()->first())->send();
+            throw $exception;
+        }
     }
 
     private function generateAction(): Action
     {
         return Action::make('generate')
             ->label(__('academics.session.generate'))
+            ->authorize(fn (): bool => auth()->user()?->can('academics.session.manage') === true)
             ->icon('heroicon-o-calendar-days')
             ->schema([
                 DatePicker::make('first_date')

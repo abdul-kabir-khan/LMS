@@ -27,6 +27,7 @@ use App\Modules\Platform\Models\File;
 use App\Modules\Platform\Models\NotificationDelivery;
 use App\Modules\Platform\Models\User;
 use App\Modules\Platform\Services\SequenceAllocator;
+use App\Modules\Platform\Services\Settings;
 use App\Modules\Students\Models\Student;
 use App\Support\Money;
 use Carbon\CarbonInterface;
@@ -254,6 +255,11 @@ final class FinanceService
                 ->first());
 
             if ($existing !== null) {
+                if ($existing->invoice_id !== $invoice->getKey() || $existing->amount_paisa !== $amountPaisa
+                    || $existing->method !== $method) {
+                    throw new \InvalidArgumentException('Gateway transaction does not match the previous payment.');
+                }
+
                 return $existing;
             }
         }
@@ -679,6 +685,12 @@ final class FinanceService
         ];
     }
 
+    /** @return array{buckets:array<string,array{count:int,amount_paisa:int}>,total:array{count:int,amount_paisa:int},ledger_balance:int,mismatches:int} */
+    public function outstandingReport(int $branchId, CarbonInterface $today, ?int $course, ?int $batch): array
+    {
+        return InstallmentAging::forBranch($branchId, $today, $course, $batch);
+    }
+
     /**
      * Aging report for an enrollment (FR-RPT-02).
      *
@@ -865,6 +877,36 @@ final class FinanceService
         }
 
         return $total;
+    }
+
+    /** Only unpaid installments beyond the local grace period suspend an existing course. */
+    public function lateForLearning(Enrollment $entry): bool
+    {
+        $grace = app(Settings::class)->feeGraceDaysFor($entry->branch_id);
+        $cutoff = today($entry->branch->timezone)->subDays($grace)->toDateString();
+
+        return Installment::query()->whereHas('invoice', fn ($q) => $q
+            ->where('branch_id', $entry->branch_id)->where('enrollment_id', $entry->id)
+            ->where('status', InvoiceStatus::Issued))
+            ->whereColumn('paid_paisa', '<', 'amount_paisa')->where('due_date', '<', $cutoff)->exists();
+    }
+
+    /** Called inside the certificate transaction. An unbilled course is not evidence of payment. */
+    public function clearedForCertificate(Enrollment $enrollment): bool
+    {
+        $invoices = Invoice::query()->where('enrollment_id', $enrollment->id)
+            ->where('branch_id', $enrollment->branch_id)->where('status', '!=', InvoiceStatus::Void)
+            ->orderBy('id')->lockForUpdate()->get();
+        if ($invoices->isEmpty()) {
+            return $enrollment->fee_paisa === 0;
+        }
+        $assignment = FeeAssignment::query()->where('enrollment_id', $enrollment->id)->first();
+        if (! $assignment || $invoices->sum('amount_paisa') < $assignment->payable_paisa) {
+            return false;
+        }
+
+        return $invoices->every(fn (Invoice $invoice): bool => $invoice->status === InvoiceStatus::Paid
+            && $invoice->outstanding()->isZero());
     }
 
     private function assignmentForEnrollment(int $enrollmentId): FeeAssignment

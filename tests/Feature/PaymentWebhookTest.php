@@ -239,6 +239,71 @@ final class PaymentWebhookTest extends TestCase
         $this->assertSame(0, WebhookEvent::query()->count());
     }
 
+    public function test_stalled_callback_is_recovered_once_without_duplicating_a_payment_or_receipt(): void
+    {
+        Queue::fake();
+        $this->postSigned($this->payload($this->invoice()))->assertStatus(202);
+        $this->travel(9)->minutes();
+        $this->artisan('finance:recover-payments')->expectsOutputToContain('0 eligible')->assertSuccessful();
+        $this->travel(1)->minutes();
+        $this->artisan('finance:recover-payments --dry-run')->expectsOutputToContain('1 eligible, 0 queued')->assertSuccessful();
+        Queue::assertPushed(ApplyGatewayPayment::class, 1);
+        $this->artisan('finance:recover-payments')->expectsOutputToContain('1 eligible, 1 queued')->assertSuccessful();
+        $this->artisan('finance:recover-payments')->expectsOutputToContain('0 eligible')->assertSuccessful();
+        Queue::assertPushed(ApplyGatewayPayment::class, 2);
+        $this->runQueuedCommand();
+        $this->runQueuedCommand();
+        $this->travel(15)->minutes();
+        $this->artisan('finance:recover-payments')->expectsOutputToContain('0 eligible')->assertSuccessful();
+        $this->assertSame(1, Payment::count());
+        $this->assertSame(1, Receipt::count());
+        $this->assertSame(1, LedgerEntry::count());
+        $this->assertSame(WebhookEventStatus::Processed, WebhookEvent::sole()->status);
+    }
+
+    public function test_recovery_stops_at_three_attempts_and_reports_unprocessed_confirmations(): void
+    {
+        Queue::fake();
+        $this->postSigned($this->payload($this->invoice()))->assertStatus(202);
+        foreach (range(1, 3) as $attempt) {
+            $this->travel(11)->minutes();
+            $this->artisan('finance:recover-payments')->expectsOutputToContain('1 queued')->assertSuccessful();
+        }
+        $this->travel(11)->minutes();
+        $this->artisan('finance:recover-payments')->expectsOutputToContain('0 queued, 1 require review')->assertFailed();
+        Queue::assertPushed(ApplyGatewayPayment::class, 4);
+        $this->assertSame(0, Payment::count());
+    }
+
+    public function test_recovery_skips_wrong_providers_and_refuses_a_failed_callback_left_in_received_state(): void
+    {
+        Queue::fake();
+        $this->postSigned($this->payload($this->invoice(), ['status' => 'failed']))->assertOk();
+        $event = WebhookEvent::sole();
+        $event->update(['status' => WebhookEventStatus::Received, 'provider' => 'different']);
+        $this->travel(11)->minutes();
+        $this->artisan('finance:recover-payments')->expectsOutputToContain('0 eligible')->assertSuccessful();
+        $this->runQueuedCommand();
+        $this->assertSame(WebhookEventStatus::Received, $event->fresh()->status);
+        $event->update(['provider' => 'fake']);
+        $this->runQueuedCommand();
+        $this->assertSame(WebhookEventStatus::Failed, $event->fresh()->status);
+        Queue::assertNotPushed(ApplyGatewayPayment::class);
+        $this->assertSame(0, Payment::count());
+    }
+
+    public function test_recovery_cannot_reuse_a_transaction_with_a_different_amount(): void
+    {
+        Queue::fake();
+        $invoice = $this->invoice();
+        $this->postSigned($this->payload($invoice))->assertStatus(202);
+        app(FinanceService::class)->recordPayment($invoice, 12345, PaymentMethod::Gateway, reference: 'txn_1', gatewayTxnId: 'txn_1');
+        $this->runQueuedCommand();
+        $this->assertSame(WebhookEventStatus::Failed, WebhookEvent::sole()->status);
+        $this->assertSame(12345, Payment::sole()->amount_paisa);
+        $this->assertSame(0, Receipt::count());
+    }
+
     private function runQueuedCommand(): void
     {
         $event = WebhookEvent::query()->sole();

@@ -1,5 +1,7 @@
 # System Architecture
 
+The teaching panel at `/teaching` shares the staff authentication and MFA setup. It has its own authenticated routes and does not discover administrative resources. The class register writes through the Academics module. The student status page reads its summaries through StudentAttendance. The Windows installation requires migration 2026_12_13_000002 before serving this build.
+
 > **Implementation note for the LMS2 local build, 13 December 2026.** Sections 1–13 describe the target architecture restored from revision 0825a37. They include planned features. The running Windows profile has nginx, Laravel PHP-FPM, a queue worker, a scheduler, PostgreSQL, Redis, MinIO and Mailpit. Its worker, scheduler and HTTP service share a code image and private storage volume. Rebuild that image after PHP or Blade changes. The normal Compose profile uses the checkout directly. See [the setup notes](../README.md) and [local guide](START_HERE.md).
 >
 > Accepted offers currently create a student and enrollment tied to the applicant account. The existing invoicing action issues an invoice on staff request. The verified applicant status page reads the linked student's enrollments, issued or paid invoices, net payments and next installment. Fee assignments inherit branch visibility through their enrollment. There is no direct branch column on fee assignments.
@@ -185,7 +187,7 @@ Everything Moodle-specific (function names, field quirks, error codes) is trappe
 | Enrollments | IMS → Moodle | WS `enrol_manual_enrol_users` | On change (outbox) |
 | Suspension | IMS → Moodle | WS `core_user_update_users` (suspended) / enrol suspend | On change |
 | Courses | IMS → Moodle | WS `core_course_create_courses` / manual mapping in admin | On course publish |
-| Completion | Moodle → IMS | WS `core_completion_get_course_completion_status` | Nightly + on demand |
+| Completion | Moodle → IMS | WS `core_completion_get_activities_completion_status` | Nightly + on demand |
 | Grades | Moodle → IMS | WS `gradereport_user_get_grade_items` | Nightly |
 | Last access | Moodle → IMS | `core_user_get_users_by_field` / course participants | Nightly |
 

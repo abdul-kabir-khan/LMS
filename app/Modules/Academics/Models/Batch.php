@@ -108,6 +108,12 @@ class Batch extends Model
         return $this->belongsTo(User::class, 'instructor_id');
     }
 
+    /** @return HasMany<Exam, $this> */
+    public function exams(): HasMany
+    {
+        return $this->hasMany(Exam::class)->orderBy('id');
+    }
+
     /** @return HasMany<TimetableSession, $this> */
     public function timetableSessions(): HasMany
     {

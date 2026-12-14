@@ -134,6 +134,9 @@ class CourseForm
                                 : Money::fromRupees((string) $state)->toPaisa())
                             ->helperText(__('academics.course.fee_total_hint')),
 
+                        Toggle::make('independent_review')
+                            ->label(__('assessment.review')),
+
                         Toggle::make('is_published')
                             ->label(__('academics.course.is_published'))
                             ->helperText(__('academics.course.is_published_hint')),

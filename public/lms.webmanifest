@@ -1,0 +1,14 @@
+{
+    "name": "Institute learning portal",
+    "short_name": "LMS2",
+    "id": "/",
+    "start_url": "/apply/status",
+    "scope": "/",
+    "display": "standalone",
+    "theme_color": "#065f46",
+    "background_color": "#f8fafc",
+    "icons": [
+        { "src": "/lms-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "/lms-512.png", "sizes": "512x512", "type": "image/png" }
+    ]
+}

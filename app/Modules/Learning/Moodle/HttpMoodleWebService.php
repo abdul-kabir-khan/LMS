@@ -34,7 +34,7 @@ final class HttpMoodleWebService implements MoodleWebService
         }
 
         try {
-            $response = Http::asForm()
+            $response = Http::asForm()->withoutRedirecting()->connectTimeout(10)
                 ->timeout((int) config('moodle.timeout', 30))
                 ->post(rtrim($baseUrl, '/').'/webservice/rest/server.php', array_merge([
                     'wstoken' => $token,
@@ -48,12 +48,15 @@ final class HttpMoodleWebService implements MoodleWebService
             );
         }
 
-        if ($response->failed()) {
+        if (! $response->successful()) {
             throw new RuntimeException(
                 "Moodle [{$function}] failed with HTTP {$response->status()}.",
             );
         }
 
+        if (trim($response->body()) === 'null' && in_array($function, ['enrol_manual_enrol_users', 'enrol_manual_unenrol_users'], true)) {
+            return [];
+        }
         $payload = $response->json();
 
         if (! is_array($payload)) {

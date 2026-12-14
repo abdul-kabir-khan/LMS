@@ -1,5 +1,7 @@
 # Data Ownership and Core Data Model
 
+**Payment recovery** · The additive migration `2026_12_14_000003_track_gateway_recovery` adds `webhook_events.recovery_attempts` with a default of zero. A scheduler claim increments the count and updates `updated_at`. The original `received_at` remains unchanged. The count covers automated recovery dispatches only, separate from a worker's internal retries.
+
 Status: **approved**. The two previously unresolved ownership questions (Attendance, Certificate) are now decided — ADR-005 and ADR-006.
 
 ## 1. Principle
@@ -58,7 +60,7 @@ Table prefixes identify the module: `plt_` platform, `adm_` admissions, `stu_` s
 | `settings` | key, value (jsonb), branch_id nullable, updated_by |
 | `audit_logs` | id, actor_id, actor_ip, action, entity_type, entity_id, before (jsonb), after (jsonb), request_id, created_at — **append-only** |
 | `files` | id, disk, key, original_name, mime, size, checksum, visibility, uploaded_by, attachable_type/id |
-| `sequences` | key (`student_id:2026:B1`), next_value — used inside transactions for student IDs, receipts, certificates |
+| `sequences` | key (`student_id:2026:B1`), next_value — used inside transactions for student IDs and receipts |
 | `outbox_messages` | id, event_type, payload (jsonb), idempotency_key (unique), status, attempts, available_at, last_error |
 | `integrations` | provider, config (encrypted), status — e.g. Moodle base URL + token reference |
 | `webhook_events` | provider, external_id (unique per provider), payload, signature_valid, processed_at — idempotency guard |
@@ -100,14 +102,18 @@ Student status machine: `active → on_hold → active`, `active → graduated`,
 | `batches` | id, course_id, branch_id, code, start_date, end_date, capacity, mode, instructor_id, room, status |
 | `timetable_sessions` | id, batch_id, sequence, date, starts_at, ends_at, room, mode, topic, status |
 | `enrollments` | id, student_id, batch_id, enrolled_at, status, lms_enrollment_id, lms_user_id, lms_synced_at |
-| `attendance_records` | id, session_id, enrollment_id, status (present/absent/late/excused), source (manual/qr/import), marked_by, marked_at, note — **unique (session_id, enrollment_id)** |
+| `attendance_records` | id, branch_id, session_id, enrollment_id, status (present/absent/late/excused), source (manual), marked_by, marked_at, revision, timestamps — **unique (session_id, enrollment_id)** |
 | `attendance_tokens` | session_id, token (hashed), expires_at — QR check-in |
-| `exams` | id, batch_id, title, type, exam_date, total_marks, weight_percent, status |
-| `exam_results` | id, exam_id, enrollment_id, marks_obtained, grade, entered_by, submitted_at, published_at |
+| `session_check_ins` | session_id, enrollment_id (unique pair), checked_in_at. Instructor confirmation creates the official attendance record. |
+| `exams` | id, batch_id, title, type, exam_date, full_marks, weight_percent, status, revision, submitted_by, submitted_at |
+| `exam_results` | exam_id, enrollment_id (unique pair), score, absent, entered_by |
+| `published_results` | enrollment_id (unique), basis_points, grade, passed, details, boundaries, published_by, created_at |
 | `grade_scales` | id, name, boundaries (jsonb) |
-| `certificates` | id, enrollment_id, serial (unique), issued_at, issued_by, template_version, pdf_file_id, status (issued/revoked), revoked_reason, supersedes_id |
+| `certificates` | enrollment_id, published_result_id, serial (unique UUID), student_name, course_name, issued_at, issued_by, template_version, revoked_at, revoked_by, revoked_reason, supersedes_id. One active serial per enrollment. Render PDFs from the issued snapshot on demand. |
 
 Attendance percentages are **computed** from `attendance_records` against sessions with status `held`. Never store a percentage that can drift from the records.
+
+The first complete manual save records the roster and marks the session held. Corrections increment the revision of each changed entry. Sessions with attendance cannot be deleted or rescheduled through timetable management. The legacy `attendances` table remains available for review. The local installation had zero legacy rows. For any other deployment, reconcile legacy rows with enrollment IDs before using attendance figures. No automatic conversion of ambiguous entries is performed.
 
 ### 3.5 Finance (`fin_`)
 
@@ -182,7 +188,8 @@ erDiagram
     BATCHES ||--o{ EXAMS : assesses
     EXAMS ||--o{ EXAM_RESULTS : grades
     ENROLLMENTS ||--o{ EXAM_RESULTS : scored
-    ENROLLMENTS ||--o| CERTIFICATES : awards
+    ENROLLMENTS ||--o| PUBLISHED_RESULTS : earns
+    PUBLISHED_RESULTS ||--o{ CERTIFICATES : awards
     ENROLLMENTS ||--o| ENROLLMENT_MAPPINGS : synced_as
     COURSES ||--o| COURSE_MAPPINGS : mapped_to
     USERS ||--o{ AUDIT_LOGS : performs
@@ -250,3 +257,9 @@ erDiagram
 | Progress snapshots | 2 years | Engagement trends |
 
 Purging is a scheduled, logged job. It never touches ledger, audit, or certificate rows.
+
+## Student notifications
+
+The delivery log supports optional user and branch ownership, a batch code for class messages, and a read timestamp independent of email delivery. Academic notices use the linked verified account. Document reminders key each delivery by document, expiry date, branch and user. The daily job locks each eligible document before checking for a previous delivery. Retry the failed queue job to reuse its delivery record. A changed deadline creates a separate reminder.
+
+Confirmed Moodle enrollment writes record the delivered course ID in `enrollments.learning_course_id` and fee suspension in `learning_suspended`. Null means the new confirmation has not been recorded. A price change does not redirect a previously confirmed course. Review historical mappings and replay approved enrollments before enabling course links.

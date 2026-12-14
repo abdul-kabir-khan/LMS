@@ -1,6 +1,8 @@
 # Development Roadmap
 
-**13 December 2026 review** · This is the historical phase checklist. See the [completion plan](COMPLETION_PLAN.md) for evidence, remaining work and revised effort, and the [requirements tracker](REQUIREMENTS_TRACKER.md) for sign-off. Checkboxes alone do not establish readiness of the current build.
+See [current phase status](COMPLETION_PLAN.md#phase-status-on-14-december-2026) for the distinction between working features and launch approval. The local practice site and recovery utility are documented in [Local recovery](LOCAL_RECOVERY.md). [Institute reports](START_HERE.md#download-a-report) includes downloadable admissions, enrollment, finance, overdue balances, attendance and learning results. Live access still requires provider setup and acceptance.
+
+**14 December 2026 review** · This is the historical phase checklist. See the [completion plan](COMPLETION_PLAN.md) for evidence, remaining work and revised effort, and the [requirements tracker](REQUIREMENTS_TRACKER.md) for sign-off. Checkboxes alone do not establish readiness of the current build.
 
 Estimates assume one experienced full-stack developer with AI assistance, part-time design support, and an available institute stakeholder for decisions. Durations are working weeks, not calendar promises.
 
@@ -66,7 +68,7 @@ Phases are sequential. **Do not start a phase before the previous phase's exit c
 Small gaps found while using the Phase 2 screens. None block Phase 3, all get more expensive once real data exists.
 
 - [x] Cross-branch HTTP authorization tests: a branch admin requesting another branch's record receives 404, not merely an invisible link (follow-up 2) — done 2026-11-13, and they found that the staff panel never set the branch context, so its tables were unscoped. Write-side coverage follows the same day: foreign course ids on create, injected branch ids, settings scope and document links
-- [ ] Room and batch-overlap conflict detection when generating or editing sessions — instructor clashes are rejected, room clashes are not (follow-up 3)
+- [x] Manual and weekly scheduling check for overlapping rooms, batches and instructors within the branch. Adjacent classes and reuse of a room name at a different campus are allowed.
 - [x] Branch-scoped settings UI: saving writes the actor's branch values, and only a super administrator writes the institute default (follow-up 13, 2026-11-13)
 - [x] Explicit audited "move to branch" action for super admins, refused while dependent records exist (2026-11-13)
 
@@ -75,7 +77,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 ## Phase 3 — Admissions and Enrollment (3 weeks)
 
 - [x] Public catalog: published courses on the home page, `/catalog` listing and a course detail page with fee and syllabus (2026-11-13)
-- [ ] Public site: contact and FAQ pages
+- [x] Public contact and FAQ pages
 - [x] Applicant registration with email verification — `/apply`, `/apply/login`, `/apply/status`, signed verification links and resend (2026-11-13)
 - [x] Application form with document upload and duplicate guard (2026-11-18)
 - [x] Application status tracking for applicants (2026-11-21): decision reason and notes, decision date, offered deadline and date in the applicant's timezone, their own documents with a replacement window before a decision, earlier applications, actionable rejection, approval-without-offer copy, expired-offer recovery, update marker, and a fallback when a decided status has no decision row
@@ -92,14 +94,14 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 ## Phase 4 — Fees, Payments and Reporting
 
 - [ ] Fee assignment, discounts and scholarships with approval
-- [ ] Invoice generation (idempotent) and installment scheduling
-- [ ] Offline payment recording with receipt file
+- [x] Invoice generation (idempotent) and installment scheduling
+- [x] Offline payment recording with a generated receipt PDF
 - [ ] Gateway adapter contract + one live provider + fake adapter for tests
-- [ ] Payment webhook verification, idempotency, ledger posting
-- [ ] Receipts (numbering + PDF + email)
-- [ ] Refunds with two-person approval
-- [ ] Outstanding and aging reports; collections by period
-- [ ] Ledger reconciliation job and variance report
+- [x] Payment webhook verification, duplicate prevention, ledger posting and bounded recovery in automated tests
+- [x] Receipt numbering, PDF and local email
+- [x] Refunds with two-person approval
+- [x] Live outstanding fees by installment age and collections by period
+- [x] Ledger reconciliation job and variance report
 
 **Exit criteria:** an invoice can be settled offline and online; duplicate webhooks cause no duplicate payments; refunds require two humans; the aging report equals the sum of the ledger for the same filter. Money tests cover rounding and overpayment.
 
@@ -115,7 +117,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [x] Nightly pull: completion, grades, last access → `lrn_progress_snapshots` — 2026-12-11, one row per enrolment per day; `learning:pull-progress` runs it on demand
 - [x] Integration Issues screen: failed/dead jobs with retry — 2026-12-12, the Failed tab shows rows still retrying with their reason, and "Retry now" releases one for the next sync run
 - [x] Sync status surfaced per student and per enrollment — 2026-12-11, one service answers both; the student list and the batch roster show it
-- [ ] Deep links from student portal into mapped Moodle courses
+- [x] Permission-checked course links in the student portal for confirmed enrollments when a Moodle portal is configured
 - [ ] Failure-injection tests: Moodle down, timeout, error payload, duplicate enrolment
 
 **Exit criteria:** a student accepts an offer, pays, enrolls, clicks "Start learning" and lands inside the correct Moodle course without a second login; withdrawing them removes access within one sync cycle; a Moodle outage produces dead jobs that can be retried successfully afterwards.
@@ -124,16 +126,16 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 
 ## Phase 6 — Attendance, Exams, Results, Certificates (3 weeks)
 
-- [ ] Attendance capture for a session (manual, mobile-first)
-- [ ] QR check-in with expiring session token
-- [ ] Attendance percentage computation and threshold alerts
-- [ ] Exam setup and marks entry with submission lock
-- [ ] Grade scales, result computation, publication with notification
-- [ ] Result card PDF
-- [ ] Certificate eligibility rules (attendance + fees + result)
-- [ ] Certificate issuance with serial, PDF, and template version
-- [ ] Public verification page; revocation and re-issue
-- [ ] Academic and attendance reports
+- [x] Manual register for assigned sessions with four statuses, audited corrections and a mobile layout
+- [x] QR check-in with expiring session token
+- [x] Attendance percentage computation and threshold alerts
+- [x] Exam setup and marks entry with submission lock
+- [x] Grade scales, result computation, publication with notification
+- [x] Result card PDF
+- [x] Certificate eligibility rules (attendance + fees + result)
+- [x] Certificate issuance with serial, PDF, and template version
+- [x] Public verification, revocation and reissue
+- [x] Batch grade distribution and attendance report
 
 **Exit criteria:** attendance can be taken on a phone in under a minute; a student under the attendance threshold cannot be issued a certificate; an unpaid student cannot be issued a certificate; a certificate verifies publicly and fails verification after revocation.
 
@@ -141,14 +143,14 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 
 ## Phase 7 — Portals and Notifications (2.5 weeks)
 
-- [ ] Student dashboard, fee statement, attendance detail, results, certificates
-- [ ] Instructor dashboard, rosters, attendance, marks entry
-- [ ] Notification templates (localisation keys) and delivery logging
+- [x] Student dashboard, fee statement, attendance detail, results, certificates
+- [x] Instructor dashboard, rosters, attendance, marks entry
+- [ ] Extend academic notification templates and delivery logging to all remaining events
 - [ ] Guardian notifications: same-day absence alerts and fee reminders to the primary guardian over SMS/WhatsApp (follow-up 8)
-- [ ] Document expiry watch: flag documents expiring within 30 days on the dashboard and by email (follow-up 9)
-- [ ] Operations dashboard: seats sold vs capacity, enrollments per month, expiring documents, fee grace breaches (follow-up 14)
-- [ ] In-app notification centre
-- [ ] PWA manifest, service worker, offline shell
+- [x] Document expiry watch: flag documents expiring within 30 days on the dashboard and by email (follow-up 9)
+- [x] Operations dashboard with occupancy, held places, intake this month, expiring documents and overdue invoice counts
+- [x] Academic notification centre with persisted read state
+- [x] PWA manifest, service worker, offline shell
 - [ ] Accessibility pass (WCAG 2.2 AA) on primary flows
 - [ ] Mobile QA at 360 px
 
@@ -161,7 +163,7 @@ Small gaps found while using the Phase 2 screens. None block Phase 3, all get mo
 - [ ] Performance: index review, N+1 elimination, p95 targets measured and met
 - [ ] Security: ASVS L2 self-assessment, penetration test, findings closed
 - [ ] Backup automation + documented restore rehearsal
-- [ ] Audit log viewer: search by actor, entity and date without SQL (follow-up 6)
+- [x] Audit log viewer: search by actor, entity and date without SQL (follow-up 6)
 - [ ] Retention and purge jobs implementing `DATA_MODEL.md` §7, never touching ledger, audit or certificate rows (follow-up 12)
 - [ ] Monitoring: uptime, queue depth, outbox dead count, error rate; alerts wired
 - [ ] Seed production reference data (roles, permissions, grade scales, document types, branches)

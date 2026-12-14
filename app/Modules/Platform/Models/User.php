@@ -97,6 +97,11 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     public function canAccessPanel(Panel $panel): bool
     {
+        if ($panel->getId() === 'teaching') {
+            return $this->isActive() && $this->can('academics.attendance.mark')
+                && ($this->isSuperAdmin() || $this->branch?->is_active === true);
+        }
+
         return $this->isActive() && $this->hasAnyRole(self::STAFF_ROLES);
     }
 

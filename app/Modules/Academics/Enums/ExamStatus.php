@@ -8,6 +8,6 @@ namespace App\Modules\Academics\Enums;
 enum ExamStatus: string
 {
     case Draft = 'draft';
-    case Scheduled = 'scheduled';
+    case Submitted = 'submitted';
     case Published = 'published';
 }

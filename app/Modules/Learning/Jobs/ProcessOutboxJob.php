@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\Learning\Jobs;
 
+use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Models\Enrollment;
+use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Learning\Models\LrnUserMapping;
 use App\Modules\Learning\Moodle\MoodleWebService;
 use App\Modules\Platform\Models\Outbox;
+use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -215,6 +218,11 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
     private function handleEnrollmentPush(array $payload, MoodleWebService $moodle): void
     {
         $enrollment = $this->enrollmentFrom($payload);
+        // An urgent withdrawal may have overtaken a pending push.
+        if (! in_array($enrollment->status, [EnrollmentStatus::Active, EnrollmentStatus::Completed], true)
+            || $enrollment->student?->status !== StudentStatus::Active) {
+            return;
+        }
         $role = (string) ($payload['role'] ?? 'student');
 
         /** @var int|null $roleId */
@@ -228,11 +236,22 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
 
         $userId = $this->moodleUserIdFor($enrollment);
 
+        $courseId = $this->moodleCourseIdFrom($payload);
+        if ($enrollment->learning_course_id && $enrollment->learning_course_id !== $courseId) {
+            throw new RuntimeException('The queued Moodle course differs from the confirmed course.');
+        }
+        $late = app(FinanceService::class)->lateForLearning($enrollment);
+        if ($late && $this->anotherGrant($enrollment, $courseId)) {
+            $enrollment->forceFill(['learning_suspended' => true])->save();
+
+            return;
+        }
         $moodle->call('enrol_manual_enrol_users', [
             'enrolments' => [[
                 'roleid' => $roleId,
                 'userid' => $userId,
-                'courseid' => $this->moodleCourseIdFrom($payload),
+                'courseid' => $courseId,
+                'suspend' => (int) $late,
                 // Unix timestamps; `timeend = 0` means no end (docs §3.4).
                 'timestart' => $enrollment->enrolled_at?->getTimestamp() ?? 0,
                 'timeend' => 0,
@@ -241,6 +260,8 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
 
         $enrollment->forceFill([
             'lms_user_id' => $userId,
+            'learning_course_id' => $courseId,
+            'learning_suspended' => $late,
             'lms_synced_at' => now(),
         ])->save();
     }
@@ -266,6 +287,10 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
+        $courseId = $this->moodleCourseIdFrom($payload);
+        if ($this->anotherGrant($enrollment, $courseId)) {
+            return;
+        }
         $moodle->call('enrol_manual_unenrol_users', [
             'enrolments' => [[
                 'userid' => $userId,
@@ -273,7 +298,14 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
             ]],
         ]);
 
-        $enrollment->forceFill(['lms_synced_at' => now()])->save();
+        $enrollment->forceFill(['lms_synced_at' => now(), 'learning_suspended' => true])->save();
+    }
+
+    private function anotherGrant(Enrollment $entry, int $courseId): bool
+    {
+        return Enrollment::query()->where('student_id', $entry->student_id)->where('branch_id', $entry->branch_id)
+            ->whereKeyNot($entry->id)->where('learning_course_id', $courseId)->where('learning_suspended', false)
+            ->whereIn('status', [EnrollmentStatus::Active, EnrollmentStatus::Completed])->exists();
     }
 
     /**
@@ -420,7 +452,7 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
 
         // Look before creating. A run that died after Moodle made the account
         // left no mapping behind, and the retry must not make a second one.
-        $existingId = $this->moodleUserIdByEmail($moodle, $email);
+        $existingId = $this->existingAccount($moodle, $student);
 
         if ($existingId !== null) {
             LrnUserMapping::recordForStudent((int) $student->id, $existingId, $student->branch_id)->markSynced();
@@ -515,35 +547,34 @@ final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
         ];
     }
 
-    /**
-     * `ims-{student_no}`: stable and branch-unique, and what SSO matches on.
-     *
-     * The integration doc asks for the IMS user UUID; no record has one yet, so
-     * the student number is the stable key that exists today.
-     */
+    /** A student number is unique only inside its branch. The primary key survives branch moves. */
     private function moodleIdNumber(Student $student): string
     {
-        return 'ims-'.$student->student_no;
+        return 'ims-student-'.$student->id;
     }
 
-    /** The same stable id, in the form Moodle accepts as a username. */
     private function moodleUsername(Student $student): string
     {
-        return (string) preg_replace('/[^a-z0-9._-]/', '-', strtolower($this->moodleIdNumber($student)));
+        return $this->moodleIdNumber($student);
     }
 
-    /** The id of an existing Moodle account with this email, when Moodle has one. */
-    private function moodleUserIdByEmail(MoodleWebService $moodle, string $email): ?int
+    private function existingAccount(MoodleWebService $moodle, Student $student): ?int
     {
+        $subject = $this->moodleIdNumber($student);
         $found = $moodle->call('core_user_get_users_by_field', [
-            'field' => 'email',
-            'values' => [$email],
+            'field' => 'idnumber',
+            'values' => [$subject],
         ]);
+        if ($found === []) {
+            return null;
+        }
+        $first = $found[0] ?? null;
+        if (count($found) !== 1 || ! is_array($first) || ($first['idnumber'] ?? '') !== $subject
+            || ($first['username'] ?? '') !== $this->moodleUsername($student) || (int) ($first['id'] ?? 0) < 1) {
+            throw new RuntimeException('Moodle account identity could not be confirmed. Review the mapping.');
+        }
 
-        $first = array_values($found)[0] ?? null;
-        $id = is_array($first) ? (int) ($first['id'] ?? 0) : 0;
-
-        return $id > 0 ? $id : null;
+        return (int) $first['id'];
     }
 
     /**

@@ -32,7 +32,7 @@ final class ApplicantSessionController
         // Staff must enter through the panel's MFA challenge, including dual-role accounts.
         if (! Auth::attemptWhen(
             $credentials,
-            fn (User $user): bool => $user->isActive() && $user->hasRole('applicant') && ! $user->hasAnyRole(User::STAFF_ROLES),
+            fn (User $user): bool => $user->isActive() && $user->hasRole('applicant') && ! $user->hasAnyRole([...User::STAFF_ROLES, 'instructor']),
             $request->boolean('remember'),
         )) {
             throw ValidationException::withMessages([

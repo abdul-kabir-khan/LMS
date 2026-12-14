@@ -8,6 +8,7 @@ return [
     | Moodle connection (ADR-007)
     |--------------------------------------------------------------------------*/
 
+    'portal_url' => env('MOODLE_PORTAL_URL'),
     'base_url' => env('MOODLE_BASE_URL'),
     'token' => env('MOODLE_TOKEN'),
     'service' => env('MOODLE_SERVICE', 'ims_sync'),

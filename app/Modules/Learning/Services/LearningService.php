@@ -4,17 +4,22 @@ declare(strict_types=1);
 
 namespace App\Modules\Learning\Services;
 
+use App\Modules\Academics\Enums\BatchStatus;
+use App\Modules\Academics\Enums\EnrollmentStatus;
 use App\Modules\Academics\Models\Course;
 use App\Modules\Academics\Models\Enrollment;
 use App\Modules\Academics\Models\FeeStructure;
+use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Learning\Models\LrnCourseMapping;
+use App\Modules\Learning\Models\LrnProgressSnapshot;
 use App\Modules\Learning\Models\LrnUserMapping;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\Outbox;
 use App\Modules\Platform\Support\BranchContext;
+use App\Modules\Students\Enums\StudentStatus;
 use App\Modules\Students\Models\Student;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -182,7 +187,7 @@ final class LearningService
      */
     private function isMoodleCourseId(string $moodleCourseId): bool
     {
-        return is_numeric($moodleCourseId) && (int) $moodleCourseId > 0;
+        return filter_var($moodleCourseId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false;
     }
 
     /**
@@ -191,11 +196,15 @@ final class LearningService
      */
     public function moodleCourseIdFor(Enrollment $enrollment): ?string
     {
+        if ($enrollment->learning_course_id) {
+            return (string) $enrollment->learning_course_id;
+        }
         if ($enrollment->fee_structure_id === null) {
             return null;
         }
 
         $courseId = LrnCourseMapping::query()
+            ->where('branch_id', $enrollment->branch_id)
             ->where('ims_fee_structure_id', $enrollment->fee_structure_id)
             ->value('moodle_course_id');
 
@@ -298,21 +307,63 @@ final class LearningService
         return $courseId !== null && $this->revokeMoodleEnrollment((int) $enrollment->id, $courseId);
     }
 
-    /**
-     * Generate a deep link from the student portal into a Moodle course.
-     *
-     * Uses the OIDC single sign-on: the link is the Moodle login URL with a
-     * ticket that authenticates the student without a second login.
-     *
-     * Route: /oauth/moodle-login?student={id}&course={course}
-     */
-    public function deepLinkMoodleCourse(int $studentId, string $moodleCourseId): string
+    /** Compare the most recent successful delivery with today's finance decision. */
+    public function reconcileAccess(bool $preview): int
     {
-        return sprintf(
-            '%s/oauth/moodle-login?student=%s&course=%s',
-            URL::to('/'),
-            $studentId,
-            $moodleCourseId,
-        );
+        $count = 0;
+        $enrollments = Enrollment::query()->whereNotNull('learning_course_id')
+            ->whereIn('status', [EnrollmentStatus::Active, EnrollmentStatus::Completed])
+            ->whereHas('student', fn ($q) => $q->where('status', StudentStatus::Active))
+            ->whereHas('branch', fn ($q) => $q->where('is_active', true))->with('branch');
+        foreach ($enrollments->lazyById(100) as $entry) {
+            $late = app(FinanceService::class)->lateForLearning($entry);
+            if ($late !== $entry->learning_suspended) {
+                $count++;
+                if (! $preview) {
+                    $this->pushEnrollmentToMoodle($entry->id, (string) $entry->learning_course_id);
+                }
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * @param  list<int>  $ids
+     * @return Collection<int,LrnProgressSnapshot>
+     */
+    public function latestSnapshots(array $ids): Collection
+    {
+        $latest = LrnProgressSnapshot::query()->whereIn('enrollment_id', $ids)
+            ->selectRaw('enrollment_id, max(captured_at) as latest')->groupBy('enrollment_id');
+
+        return LrnProgressSnapshot::query()
+            ->joinSub($latest, 'p', fn ($join) => $join->on('p.enrollment_id', '=', 'lrn_progress_snapshots.enrollment_id')
+                ->on('p.latest', '=', 'lrn_progress_snapshots.captured_at'))
+            ->select('lrn_progress_snapshots.*')->get()->keyBy('enrollment_id');
+    }
+
+    /** Recheck every launch. Moodle still authenticates the user and enforces its own permissions. */
+    public function courseUrl(Enrollment $entry): ?string
+    {
+        $url = rtrim((string) config('moodle.portal_url'), '/');
+        if (! filter_var($url, FILTER_VALIDATE_URL) || parse_url($url, PHP_URL_SCHEME) !== 'https'
+            || parse_url($url, PHP_URL_USER) !== null || parse_url($url, PHP_URL_QUERY) !== null
+            || parse_url($url, PHP_URL_FRAGMENT) !== null || ! $entry->learning_course_id
+            || $entry->learning_suspended !== false || ! $entry->lms_synced_at || ! $entry->lms_user_id
+            || ! in_array($entry->status, [EnrollmentStatus::Active, EnrollmentStatus::Completed], true)
+            || $entry->student?->status !== StudentStatus::Active || $entry->student->branch_id !== $entry->branch_id
+            || ! $entry->branch?->is_active || $entry->batch?->branch_id !== $entry->branch_id
+            || $entry->batch->status === BatchStatus::Cancelled
+            || app(FinanceService::class)->lateForLearning($entry)) {
+            return null;
+        }
+        $mapping = LrnUserMapping::byImsStudentId($entry->student_id);
+        if (! $mapping?->isSynced() || $mapping->branch_id !== $entry->branch_id
+            || $mapping->moodle_user_id !== (int) $entry->lms_user_id) {
+            return null;
+        }
+
+        return $url.'/course/view.php?id='.$entry->learning_course_id;
     }
 }

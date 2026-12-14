@@ -25,6 +25,7 @@ use App\Modules\Finance\Models\Invoice;
 use App\Modules\Finance\Services\FinanceService;
 use App\Modules\Platform\Models\Branch;
 use App\Modules\Platform\Models\User;
+use App\Modules\Platform\Services\OfficeSummary;
 use App\Modules\Platform\Support\BranchContext;
 use App\Modules\Students\Models\Student;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -176,6 +177,10 @@ final class ApplicationConversionTest extends TestCase
             ->assertHasNoActionErrors();
         $invoice = Invoice::query()->sole();
         $this->assertCount(3, $invoice->installments);
+        $this->travel(1)->year();
+        $this->assertTrue($finance->lateForLearning($enrollment));
+        $this->assertSame(1, app(OfficeSummary::class)->forUser($collector)['late_fees']);
+        $this->travelBack();
         Livewire::test(ListInvoices::class)
             ->callAction(TestAction::make('recordPayment')->table($invoice), [
                 'amount_rupees' => '4000',
@@ -184,14 +189,31 @@ final class ApplicationConversionTest extends TestCase
                 'reference' => 'ACCOUNT',
             ])->assertHasNoActionErrors();
         $this->assertSame(400_000, $invoice->fresh()->paidPaisa());
+        $this->assertFalse($finance->clearedForCertificate($enrollment));
         $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()->assertSee('8,000')->assertSee('4,000');
         $this->actingAs($collector);
         $payment = $finance->recordPayment($invoice, 800_000, PaymentMethod::Cash, $collector, reference: 'BALANCE');
+        $this->assertTrue($finance->clearedForCertificate($enrollment));
+        $this->assertFalse($finance->lateForLearning($enrollment));
+        $this->assertSame(0, app(OfficeSummary::class)->forUser($collector)['late_fees']);
         $this->actingAs($this->applicantUser)->get(route('applicant.status'))->assertOk()->assertSee(__('student_account.settled'));
         $this->actingAs($collector);
         $refund = $finance->requestRefund($payment, 100_000, 'Correction', $collector);
         $this->actingAs($approver);
         $approved = $finance->approveRefund($refund, $approver);
+        $report = $this->get(route('filament.admin.reports', [
+            'type' => 'finance', 'from' => today()->subDay()->toDateString(), 'to' => today()->addDay()->toDateString(),
+        ]))->assertOk();
+        $rows = $report->viewData('rows');
+        $this->assertSame([1_200_000, 100_000, 1_100_000], array_column(array_slice($rows, 0, 3), 3));
+        $csv = $this->get($report->viewData('exports')['csv'])->assertOk()->streamedContent();
+        $this->assertStringContainsString('1100000', $csv);
+        $this->assertStringNotContainsString($enrollment->student->student_no, $csv);
+        $aging = $this->get('/admin/reports?type=aging')->assertOk()->assertDontSee(__('reports.review'))->viewData('rows');
+        $this->assertSame(100_000, $aging[5][2]);
+        $this->assertSame(100_000, $aging[6][2]);
+        $this->assertSame(0, $aging[7][2]);
+        $this->assertFalse($finance->clearedForCertificate($enrollment));
         Livewire::test(ListInvoices::class)
             ->callAction(TestAction::make('issueReceipt')->table($invoice))
             ->assertHasNoActionErrors();
